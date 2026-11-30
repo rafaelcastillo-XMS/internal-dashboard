@@ -5,6 +5,7 @@ import {
   isSupportedGbpImage,
   validateGbpImageFile,
   prepareGbpImageSelection,
+  createDefaultReportSections,
 } from './quarterlyReportConfig'
 
 describe('quarterly report configuration', () => {
@@ -90,4 +91,22 @@ describe('quarterly report configuration', () => {
     await expect(prepareGbpImageSelection([files[0]], existing, 'missing', prepare)).rejects.toThrow('no longer available')
     expect(prepare).not.toHaveBeenCalled()
   })
+
+  it('applies the section limit and label when one is given', async () => {
+    const prepare = vi.fn(async (file: File) => `prepared-${file.name}`)
+    const five = Array.from({ length: 5 }, (_, i) => ({ id: `s${i}`, name: `s${i}.png`, dataUrl: 'x' }))
+    await expect(prepareGbpImageSelection([files[0]], five, undefined, prepare, 6, 'Google Posts images')).resolves.toHaveLength(6)
+    await expect(prepareGbpImageSelection(files.slice(0, 2), five, undefined, prepare, 6, 'Google Posts images')).rejects.toThrow('up to 6 Google Posts images')
+  })
+
+  it('pre-selects seasonal audits by the middle month of the report period', () => {
+    const selected = (startDate: string, endDate: string) => createDefaultReportSections({ startDate, endDate }).filter(s => s.seasonLabel && s.included).map(s => s.id)
+    expect(selected('2025-11-03', '2026-01-31')).toEqual(['meta-tags', 'broken-links', 'health-score'])
+    expect(selected('2026-05-01', '2026-07-30')).toEqual(['image-optimization', 'plagiarism'])
+    // A report run late in November still mostly covers Aug–Oct.
+    expect(selected('2026-08-27', '2026-11-25')).toEqual([])
+    expect(selected('2026-02-01', '2026-04-30')).toEqual([])
+    expect(createDefaultReportSections().filter(s => s.seasonLabel).every(s => !s.included)).toBe(true)
+  })
 })
+

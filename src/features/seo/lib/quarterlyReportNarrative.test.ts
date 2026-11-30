@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   describeClicksTrend,
   describePositionTrend,
-  getAuditStatusLabel,
   getSiteSpeedLabel,
 } from './quarterlyReportNarrative'
 
@@ -18,6 +17,5 @@ describe('quarterly report client-facing narrative', () => {
     expect(getSiteSpeedLabel(95)).toBe('Strong experience')
     expect(getSiteSpeedLabel(70)).toBe('Optimization opportunity')
     expect(getSiteSpeedLabel(30)).toBe('Priority optimization opportunity')
-    expect(getAuditStatusLabel('error')).toBe('Audit ready for follow-up')
   })
 })

@@ -2,14 +2,19 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { Download, Trash2, FileText } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useSEODashboardState, getDateRange, formatDateLabel } from '@/features/seo/hooks/useSEODashboardState'
-import { QuarterlyReportConfigModal } from '@/features/seo/components/QuarterlyReportConfigModal'
+import { QuarterlyReportConfigModal, GBP_IMAGE_TARGET } from '@/features/seo/components/QuarterlyReportConfigModal'
 import { safeDomain } from '@/features/seo/lib/exportQuarterlySeoReport'
 import { buildClientQuarterlyReportBlob } from '@/features/seo/lib/exportClientQuarterlyReport'
-import type { QuarterlyReportData, AhrefsSnapshot, OnPageAuditSummary } from '@/features/seo/lib/exportClientQuarterlyReport'
+import type { QuarterlyReportData, AhrefsSnapshot } from '@/features/seo/lib/exportClientQuarterlyReport'
 import {
+  createDefaultReportSections,
+  MAX_SECTION_IMAGES,
+  prepareGbpImageDataUrl,
   prepareGbpImageSelection,
+  prepareSectionImageDataUrl,
   type GbpReportImage,
   type QuarterlyReportPeriod,
+  type ReportSectionState,
 } from '@/features/seo/lib/quarterlyReportConfig'
 
 interface ReportRow {
@@ -33,8 +38,9 @@ export function SEOClientReports() {
   const [configOpen, setConfigOpen] = useState(false)
   const [reportPeriod, setReportPeriod] = useState<QuarterlyReportPeriod | null>(null)
   const [gbpImages, setGbpImages] = useState<GbpReportImage[]>([])
-  const [preparingImage, setPreparingImage] = useState(false)
-  const [imageError, setImageError] = useState('')
+  const [reportSections, setReportSections] = useState<ReportSectionState[]>(createDefaultReportSections)
+  const [preparingTarget, setPreparingTarget] = useState<string | null>(null)
+  const [imageError, setImageError] = useState<{ target: string; message: string } | null>(null)
   const imageRequestId = useRef(0)
   const imageBusy = useRef(false)
 
@@ -53,50 +59,65 @@ export function SEOClientReports() {
   useEffect(() => { loadReports() }, [loadReports])
 
   function openReportConfig() {
-    setReportPeriod(getDateRange(90))
+    const period = getDateRange(90)
+    setReportPeriod(period)
+    setReportSections(createDefaultReportSections(period))
     setError('')
-    setImageError('')
+    setImageError(null)
     setConfigOpen(true)
   }
 
   function closeReportConfig() {
     if (generating) return
     setConfigOpen(false)
-    resetGbpImages()
+    resetReportInputs()
   }
 
-  function resetGbpImages() {
+  function resetReportInputs() {
     imageRequestId.current += 1
     imageBusy.current = false
     setGbpImages([])
-    setPreparingImage(false)
-    setImageError('')
+    setReportSections(createDefaultReportSections())
+    setPreparingTarget(null)
+    setImageError(null)
   }
 
-  function removeGbpImage(id: string) {
+  function setTargetImages(target: string, update: (images: GbpReportImage[]) => GbpReportImage[]) {
+    if (target === GBP_IMAGE_TARGET) setGbpImages(update)
+    else setReportSections(current => current.map(section => section.id === target ? { ...section, images: update(section.images) } : section))
+  }
+
+  function updateSection(id: string, change: Partial<Pick<ReportSectionState, 'included' | 'text'>>) {
+    setReportSections(current => current.map(section => section.id === id ? { ...section, ...change } : section))
+  }
+
+  function removeImage(target: string, id: string) {
     if (generating || imageBusy.current) return
-    setGbpImages(current => current.filter(image => image.id !== id))
-    setImageError('')
+    setTargetImages(target, images => images.filter(image => image.id !== id))
+    setImageError(null)
   }
 
-  async function handleImageChange(files: File[], replaceId?: string) {
+  async function handleImageChange(target: string, files: File[], replaceId?: string) {
     if (!files.length || generating || imageBusy.current) return
     const requestId = imageRequestId.current + 1
     imageRequestId.current = requestId
     imageBusy.current = true
-    setPreparingImage(true)
-    setImageError('')
+    setPreparingTarget(target)
+    setImageError(null)
     try {
-      const images = await prepareGbpImageSelection(files, gbpImages, replaceId)
+      const section = reportSections.find(item => item.id === target)
+      const images = section
+        ? await prepareGbpImageSelection(files, section.images, replaceId, prepareSectionImageDataUrl, MAX_SECTION_IMAGES, `${section.title} images`)
+        : await prepareGbpImageSelection(files, gbpImages, replaceId, prepareGbpImageDataUrl)
       if (requestId !== imageRequestId.current) return
-      setGbpImages(images)
+      setTargetImages(target, () => images)
     } catch (imagePreparationError) {
       if (requestId !== imageRequestId.current) return
-      setImageError(imagePreparationError instanceof Error ? imagePreparationError.message : 'The image could not be prepared.')
+      setImageError({ target, message: imagePreparationError instanceof Error ? imagePreparationError.message : 'The image could not be prepared.' })
     } finally {
       if (requestId === imageRequestId.current) {
         imageBusy.current = false
-        setPreparingImage(false)
+        setPreparingTarget(null)
       }
     }
   }
@@ -115,17 +136,14 @@ export function SEOClientReports() {
       if (!reportRes.ok || reportJson.error) throw new Error(reportJson.error ?? 'Could not generate the report')
       const data = reportJson as QuarterlyReportData
 
-      const [snapshotsRes, auditRes, psiRes, profileRes] = await Promise.allSettled([
+      const [snapshotsRes, psiRes, profileRes] = await Promise.allSettled([
         supabase.from('seo_ahrefs_snapshots').select('snapshot_date, domain_rating, organic_traffic, organic_keywords, backlinks, referring_domains')
           .eq('client', state.clientName).order('snapshot_date', { ascending: false }).limit(2),
-        supabase.from('seo_onpage_audits').select('status, landing_page_url, created_at')
-          .eq('client', state.clientName).order('created_at', { ascending: false }).limit(1).maybeSingle(),
         fetch(`/api/seo/pagespeed?url=${encodeURIComponent(`https://${domain}`)}`).then((r) => r.ok ? r.json() : null),
         supabase.from('client_profiles').select('logo_url').eq('client_id', state.selectedClientId).maybeSingle(),
       ])
 
       const ahrefsSnapshots = snapshotsRes.status === 'fulfilled' ? (snapshotsRes.value.data as AhrefsSnapshot[] | null) ?? [] : []
-      const onPageAudit = auditRes.status === 'fulfilled' ? (auditRes.value.data as OnPageAuditSummary | null) : null
       const psiScore = psiRes.status === 'fulfilled' && psiRes.value ? psiRes.value.score ?? null : null
       const clientLogoUrl = profileRes.status === 'fulfilled' ? profileRes.value.data?.logo_url ?? '' : ''
 
@@ -134,9 +152,9 @@ export function SEOClientReports() {
         clientName: state.clientName || domain,
         psiScore,
         ahrefsSnapshots,
-        onPageAudit,
         clientLogoUrl,
         gbpImageUrls: gbpImages.map(image => image.dataUrl),
+        sections: reportSections.filter(section => section.included).map(section => ({ title: section.title, text: section.text, images: section.images.map(image => image.dataUrl), seasonal: !!section.seasonLabel })),
       })
 
       const path = `${state.selectedClientId}/${Date.now()}.pdf`
@@ -157,7 +175,7 @@ export function SEOClientReports() {
       }
 
       setTitle('')
-      resetGbpImages()
+      resetReportInputs()
       setConfigOpen(false)
       await loadReports()
     } catch (err) {
@@ -253,13 +271,15 @@ export function SEOClientReports() {
           period={reportPeriod}
           title={title}
           images={gbpImages}
+          sections={reportSections}
           imageError={imageError}
           reportError={error}
-          preparingImage={preparingImage}
+          preparingTarget={preparingTarget}
           generating={generating}
           onTitleChange={setTitle}
-          onImageChange={(files, replaceId) => { void handleImageChange(files, replaceId) }}
-          onRemoveImage={removeGbpImage}
+          onImageChange={(target, files, replaceId) => { void handleImageChange(target, files, replaceId) }}
+          onRemoveImage={removeImage}
+          onSectionChange={updateSection}
           onClose={closeReportConfig}
           onGenerate={() => { void handleGenerate() }}
         />

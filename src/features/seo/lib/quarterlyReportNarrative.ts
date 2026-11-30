@@ -16,8 +16,3 @@ export function getSiteSpeedLabel(score: number) {
   return 'Priority optimization opportunity'
 }
 
-export function getAuditStatusLabel(status: string) {
-  if (status === 'completed') return 'Audit completed'
-  if (status === 'error') return 'Audit ready for follow-up'
-  return 'Audit in progress'
-}

@@ -39,7 +39,7 @@ describe('client quarterly report PDF', () => {
     const font = (name: string) => readFileSync(new URL(`../assets/fonts/${name}`, import.meta.url)).toString('base64')
     class InspectedPdf extends jsPDF {
       constructor() {
-        super({ unit: 'mm', format: 'a4' })
+        super({ unit: 'mm', format: 'letter' })
         vi.spyOn(this as jsPDF, 'text')
       }
     }
@@ -51,12 +51,88 @@ describe('client quarterly report PDF', () => {
     expect(content).toContain('Conversions generated from SEO')
     expect(content).toContain('40% vs. previous quarter')
     expect(pdf.getFontList()).toMatchObject({ ReportSans: ['normal', 'bold'], ReportDisplay: ['normal'] })
-    expect(pdf.getNumberOfPages()).toBe(13)
+    expect(pdf.getNumberOfPages()).toBe(12)
     expect(pdf.output('arraybuffer').byteLength).toBeGreaterThan(20000)
   })
 
+  it('follows the official section order, drops the technical status page and uses current brand details', () => {
+    class InspectedPdf extends jsPDF {
+      constructor() {
+        super({ unit: 'mm', format: 'letter' })
+        vi.spyOn(this as jsPDF, 'text')
+      }
+    }
+    const pdf = buildClientQuarterlyPdf({ data: { ...DATA, conversions: { current: 7, previous: 5, delta: 40 } }, clientName: 'Example' }, InspectedPdf)
+    const content = vi.mocked(pdf.text).mock.calls.map(call => call[0]).flat().join(' ')
+    const order = ['Google Business Profile', 'Conversions generated from SEO', 'Organic traffic', 'Top keywords', 'Thank you for'].map(title => content.indexOf(title))
+    expect(order.every(index => index >= 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    expect(content).not.toContain('Technical site status')
+    expect(content).not.toMatch(/Xperience Marketing Solutions|xperiencemarketingsolutions|SEARCH INTELLIGENCE|info@xperienceusa/i)
+    expect(content).toContain('Xperience Ai Marketing')
+    expect(content).toContain('(813) 336-1406')
+    expect(pdf.internal.pageSize.getWidth()).toBeCloseTo(215.9, 0)
+  })
+
+  it('shows declines in neutral grey rather than warning colours', () => {
+    const pdf = new jsPDF({ unit: 'mm', format: 'letter' })
+    const fill = vi.spyOn(pdf, 'setFillColor')
+    const text = vi.spyOn(pdf, 'setTextColor')
+    class Reused extends jsPDF { constructor() { super(); return pdf } }
+    const declining: QuarterlyReportData = {
+      ...DATA,
+      totals: { ...DATA.totals, clicksDelta: -12, impressionsDelta: -4, positionDelta: -1.5 },
+      conversions: { current: 4, previous: 5, delta: -20 },
+      pages: { top: [], gainers: [], losers: [{ page: '/old', clicks: 1, prevClicks: 9, delta: -8 }] },
+    }
+    buildClientQuarterlyPdf({ data: declining, clientName: 'Example' }, Reused)
+    const usedAmber = [...fill.mock.calls, ...text.mock.calls].some(([r, g, b]) => r === REPORT.amber[0] && g === REPORT.amber[1] && b === REPORT.amber[2])
+    expect(usedAmber).toBe(false)
+  })
+
+  it('adds SEO action pages after Google Business Profile, with their text and evidence', () => {
+    class InspectedPdf extends jsPDF {
+      constructor() {
+        super({ unit: 'mm', format: 'letter' })
+        vi.spyOn(this as jsPDF, 'text')
+        vi.spyOn(this as jsPDF, 'addImage')
+      }
+    }
+    const options = { data: DATA, clientName: 'Example' }
+    const baseline = buildClientQuarterlyPdf(options, jsPDF)
+    const pdf = buildClientQuarterlyPdf({ ...options, sections: [
+      { title: 'Google Posts', text: 'POSTS-TEXT', images: [ONE_PIXEL_PNG, ONE_PIXEL_PNG, 'invalid'] },
+      { title: 'Sitemap Updated and Submission', text: 'SITEMAP-TEXT', images: [] },
+    ] }, InspectedPdf)
+    const content = vi.mocked(pdf.text).mock.calls.map(call => call[0]).flat().join(' ')
+    expect(pdf.getNumberOfPages()).toBe(baseline.getNumberOfPages() + 2)
+    expect(content.indexOf('Google Business Profile')).toBeLessThan(content.indexOf('POSTS-TEXT'))
+    expect(content.indexOf('POSTS-TEXT')).toBeLessThan(content.indexOf('SITEMAP-TEXT'))
+    expect(content.indexOf('SITEMAP-TEXT')).toBeLessThan(content.indexOf('Organic traffic'))
+    expect(content).toContain('03 / SEO ACTIONS')
+    expect(vi.mocked(pdf.addImage).mock.calls.filter(call => (call[0] as unknown) === ONE_PIXEL_PNG)).toHaveLength(2)
+  })
+
+  it('places seasonal audits in their own Quarterly Focus group after the SEO actions', () => {
+    class InspectedPdf extends jsPDF {
+      constructor() {
+        super({ unit: 'mm', format: 'letter' })
+        vi.spyOn(this as jsPDF, 'text')
+      }
+    }
+    const pdf = buildClientQuarterlyPdf({ data: DATA, clientName: 'Example', sections: [
+      { title: 'Broken Links Review', text: 'BROKEN-TEXT', images: [], seasonal: true },
+      { title: 'Google Posts', text: 'POSTS-TEXT', images: [] },
+    ] }, InspectedPdf)
+    const content = vi.mocked(pdf.text).mock.calls.map(call => call[0]).flat().join(' ')
+    expect(content).toContain('03 / SEO ACTIONS')
+    expect(content).toContain('04 / QUARTERLY FOCUS')
+    expect(content.indexOf('POSTS-TEXT')).toBeLessThan(content.indexOf('BROKEN-TEXT'))
+    expect(content.indexOf('BROKEN-TEXT')).toBeLessThan(content.indexOf('Organic traffic'))
+  })
+
   it('paginates long table content without dropping text or drawing over the footer', () => {
-    const pdf = new jsPDF({ unit: 'mm', format: 'a4' })
+    const pdf = new jsPDF({ unit: 'mm', format: 'letter' })
     const layout = new QuarterlyReportLayout(pdf, 'May 2026 to July 2026', 'Example')
     const text = vi.spyOn(pdf, 'text')
     const y = layout.page('Top keywords', '03 / CONTENT & AUDIENCE')
@@ -70,13 +146,13 @@ describe('client quarterly report PDF', () => {
     expect(content.match(/SEARCH TERM/g)?.length).toBeGreaterThan(1)
     for (const call of text.mock.calls) {
       const lines = Array.isArray(call[0]) ? call[0].length : 1
-      expect(Number(call[2]) + (lines - 1) * 4.7628).toBeLessThan(276)
+      expect(Number(call[2]) + (lines - 1) * 4.7628).toBeLessThan(253)
     }
   })
 
   it('renders a useful local-presence state when a supplied image cannot be decoded', () => {
     const pdf = buildClientQuarterlyPdf({ data: DATA, clientName: 'Example' }, jsPDF, { gbpImage: 'data:image/png;base64,invalid' })
-    expect(pdf.getNumberOfPages()).toBe(12)
+    expect(pdf.getNumberOfPages()).toBe(11)
     expect(pdf.output('arraybuffer').byteLength).toBeGreaterThan(1000)
   })
 

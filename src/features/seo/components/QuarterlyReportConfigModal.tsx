@@ -1,43 +1,179 @@
 import { useEffect } from 'react'
 import { FileText, ImagePlus, Loader2, Trash2, X } from 'lucide-react'
 import { formatDateLabel } from '@/features/seo/hooks/useSEODashboardState'
-import { getQuarterlyMonthLabels, MAX_GBP_IMAGES, type GbpReportImage, type QuarterlyReportPeriod } from '@/features/seo/lib/quarterlyReportConfig'
+import {
+  getQuarterlyMonthLabels,
+  MAX_GBP_IMAGES,
+  MAX_SECTION_IMAGES,
+  type GbpReportImage,
+  type QuarterlyReportPeriod,
+  type ReportSectionState,
+} from '@/features/seo/lib/quarterlyReportConfig'
+
+/** Image target: 'gbp' or an SEO action section id. */
+export const GBP_IMAGE_TARGET = 'gbp'
 
 interface QuarterlyReportConfigModalProps {
   period: QuarterlyReportPeriod
   title: string
   images: GbpReportImage[]
-  imageError: string
+  sections: ReportSectionState[]
+  imageError: { target: string; message: string } | null
   reportError: string
-  preparingImage: boolean
+  preparingTarget: string | null
   generating: boolean
   onTitleChange: (title: string) => void
-  onImageChange: (files: File[], replaceId?: string) => void
-  onRemoveImage: (id: string) => void
+  onImageChange: (target: string, files: File[], replaceId?: string) => void
+  onRemoveImage: (target: string, id: string) => void
+  onSectionChange: (id: string, change: Partial<Pick<ReportSectionState, 'included' | 'text'>>) => void
   onClose: () => void
   onGenerate: () => void
+}
+
+interface ImagePickerProps {
+  images: GbpReportImage[]
+  max: number
+  name: string
+  disabled: boolean
+  preparing: boolean
+  onImageChange: (files: File[], replaceId?: string) => void
+  onRemoveImage: (id: string) => void
+}
+
+function ImagePicker({ images, max, name, disabled, preparing, onImageChange, onRemoveImage }: ImagePickerProps) {
+  return (
+    <>
+      {images.length > 0 && (
+        <div className="mb-3 grid gap-3 sm:grid-cols-2">
+          {images.map((image, index) => (
+            <div key={image.id} className="overflow-hidden rounded-xl border border-stroke bg-[var(--bg-subtle)] dark:border-strokedark">
+              <div className="flex h-40 items-center justify-center p-3">
+                <img src={image.dataUrl} alt={`${name} preview ${index + 1}`} className="max-h-full max-w-full object-contain" />
+              </div>
+              <div className="border-t border-stroke bg-white px-3 py-2.5 dark:border-strokedark dark:bg-boxdark">
+                <p title={image.name} className="mb-2 truncate text-xs text-body dark:text-bodydark">{image.name}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <label className={`rounded-lg border border-stroke px-3 py-1.5 text-xs font-semibold text-[#1A72D9] transition-colors focus-within:ring-2 focus-within:ring-[#1A72D9] dark:border-strokedark ${disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-[var(--bg-subtle)]'}`}>
+                    Replace
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      disabled={disabled}
+                      className="sr-only"
+                      aria-label={`Replace ${name} image ${index + 1}`}
+                      onChange={(event) => {
+                        onImageChange(Array.from(event.target.files ?? []), image.id)
+                        event.currentTarget.value = ''
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveImage(image.id)}
+                    disabled={disabled}
+                    className="rounded-lg border border-stroke p-1.5 text-body transition-colors hover:border-danger/40 hover:text-danger disabled:opacity-50 dark:border-strokedark dark:text-bodydark"
+                    aria-label={`Remove ${name} image ${index + 1}`}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {images.length < max ? (
+        <label className={`flex h-32 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[#1A72D9]/50 bg-[#1A72D9]/5 px-6 text-center text-[#1A72D9] transition-colors focus-within:ring-2 focus-within:ring-[#1A72D9] ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-[#1A72D9]/10'}`}>
+          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-white shadow-sm dark:bg-boxdark">
+            {preparing ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-5 w-5" />}
+          </span>
+          <span className="text-sm font-semibold">{preparing ? 'Preparing images…' : images.length ? 'Add more images' : 'Choose images'}</span>
+          <span className="text-xs text-body dark:text-bodydark">Select up to {max - images.length} {max - images.length === 1 ? 'file' : 'files'} from your computer</span>
+          <input
+            type="file"
+            multiple
+            accept="image/png,image/jpeg,image/webp"
+            disabled={disabled}
+            className="sr-only"
+            aria-label={`Add ${name} images`}
+            onChange={(event) => {
+              onImageChange(Array.from(event.target.files ?? []))
+              event.currentTarget.value = ''
+            }}
+          />
+        </label>
+      ) : (
+        <p className="text-xs text-body dark:text-bodydark" role="status">All {max} images are ready. You can replace or remove any image before generating.</p>
+      )}
+    </>
+  )
 }
 
 export function QuarterlyReportConfigModal({
   period,
   title,
   images,
+  sections,
   imageError,
   reportError,
-  preparingImage,
+  preparingTarget,
   generating,
   onTitleChange,
   onImageChange,
   onRemoveImage,
+  onSectionChange,
   onClose,
   onGenerate,
 }: QuarterlyReportConfigModalProps) {
-  const imageControlsDisabled = generating || preparingImage
+  const imageControlsDisabled = generating || preparingTarget !== null
+  const errorFor = (target: string) => imageError?.target === target
+    ? <p className="mt-2 text-xs text-danger" role="alert">{imageError.message}</p>
+    : null
   useEffect(() => {
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => { document.body.style.overflow = previousOverflow }
   }, [])
+
+  const renderSection = (section: ReportSectionState) => (
+    <div key={section.id} className="rounded-xl border border-stroke p-4 dark:border-strokedark">
+      <label className="flex cursor-pointer items-center gap-3">
+        <input
+          type="checkbox"
+          checked={section.included}
+          disabled={generating}
+          onChange={(event) => onSectionChange(section.id, { included: event.target.checked })}
+          className="h-4 w-4 accent-[#1A72D9]"
+        />
+        <span className="text-sm font-semibold text-black dark:text-[#E2E5E9]">{section.title}</span>
+        {section.seasonLabel && <span className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-xs text-body dark:text-bodydark">{section.seasonLabel}</span>}
+        {section.images.length > 0 && <span className="ml-auto rounded-full bg-[#1A72D9]/10 px-2 py-0.5 text-xs font-semibold text-[#1A72D9]">{section.images.length}/{MAX_SECTION_IMAGES}</span>}
+      </label>
+      {section.included && (
+        <div className="mt-3 space-y-3">
+          <textarea
+            value={section.text}
+            rows={4}
+            maxLength={2000}
+            disabled={generating}
+            aria-label={`${section.title} text`}
+            onChange={(event) => onSectionChange(section.id, { text: event.target.value })}
+            className="w-full rounded-lg border border-stroke bg-transparent px-3 py-2 text-xs leading-relaxed text-black outline-none transition-colors focus:border-[#1A72D9] disabled:opacity-60 dark:border-strokedark dark:text-[#E2E5E9]"
+          />
+          <ImagePicker
+            images={section.images}
+            max={MAX_SECTION_IMAGES}
+            name={section.title}
+            disabled={imageControlsDisabled}
+            preparing={preparingTarget === section.id}
+            onImageChange={(files, replaceId) => onImageChange(section.id, files, replaceId)}
+            onRemoveImage={(id) => onRemoveImage(section.id, id)}
+          />
+          {errorFor(section.id)}
+        </div>
+      )}
+    </div>
+  )
 
   return (
     <div
@@ -113,69 +249,29 @@ export function QuarterlyReportConfigModal({
               <p className="mt-0.5 text-xs text-body dark:text-bodydark">Up to 3 images: PNG, JPG, or WEBP up to 10 MB each. Used only for this generated report.</p>
             </div>
 
-            {images.length > 0 && (
-              <div className="mb-3 grid gap-3 sm:grid-cols-2">
-                {images.map((image, index) => (
-                  <div key={image.id} className="overflow-hidden rounded-xl border border-stroke bg-[var(--bg-subtle)] dark:border-strokedark">
-                    <div className="flex h-40 items-center justify-center p-3">
-                      <img src={image.dataUrl} alt={`Google Business Profile preview ${index + 1}`} className="max-h-full max-w-full object-contain" />
-                    </div>
-                    <div className="border-t border-stroke bg-white px-3 py-2.5 dark:border-strokedark dark:bg-boxdark">
-                      <p title={image.name} className="mb-2 truncate text-xs text-body dark:text-bodydark">{image.name}</p>
-                      <div className="flex items-center justify-between gap-2">
-                        <label className={`rounded-lg border border-stroke px-3 py-1.5 text-xs font-semibold text-[#1A72D9] transition-colors focus-within:ring-2 focus-within:ring-[#1A72D9] dark:border-strokedark ${imageControlsDisabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-[var(--bg-subtle)]'}`}>
-                          Replace
-                          <input
-                            type="file"
-                            accept="image/png,image/jpeg,image/webp"
-                            disabled={imageControlsDisabled}
-                            className="sr-only"
-                            aria-label={`Replace Google Business Profile image ${index + 1}`}
-                            onChange={(event) => {
-                              onImageChange(Array.from(event.target.files ?? []), image.id)
-                              event.currentTarget.value = ''
-                            }}
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => onRemoveImage(image.id)}
-                          disabled={imageControlsDisabled}
-                          className="rounded-lg border border-stroke p-1.5 text-body transition-colors hover:border-danger/40 hover:text-danger disabled:opacity-50 dark:border-strokedark dark:text-bodydark"
-                          aria-label={`Remove Google Business Profile image ${index + 1}`}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            {images.length < MAX_GBP_IMAGES ? (
-              <label className={`flex h-32 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[#1A72D9]/50 bg-[#1A72D9]/5 px-6 text-center text-[#1A72D9] transition-colors focus-within:ring-2 focus-within:ring-[#1A72D9] ${imageControlsDisabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-[#1A72D9]/10'}`}>
-                <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-white shadow-sm dark:bg-boxdark">
-                  {preparingImage ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-5 w-5" />}
-                </span>
-                <span className="text-sm font-semibold">{preparingImage ? 'Preparing images…' : images.length ? 'Add more images' : 'Choose images'}</span>
-                <span className="text-xs text-body dark:text-bodydark">Select up to {MAX_GBP_IMAGES - images.length} {MAX_GBP_IMAGES - images.length === 1 ? 'file' : 'files'} from your computer</span>
-                <input
-                  type="file"
-                  multiple
-                  accept="image/png,image/jpeg,image/webp"
-                  disabled={imageControlsDisabled}
-                  className="sr-only"
-                  aria-label="Add Google Business Profile images"
-                  onChange={(event) => {
-                    onImageChange(Array.from(event.target.files ?? []))
-                    event.currentTarget.value = ''
-                  }}
-                />
-              </label>
-            ) : (
-              <p className="text-xs text-body dark:text-bodydark" role="status">All 3 images are ready. You can replace or remove any image before generating.</p>
-            )}
-            {imageError && <p className="mt-2 text-xs text-danger" role="alert">{imageError}</p>}
+            <ImagePicker
+              images={images}
+              max={MAX_GBP_IMAGES}
+              name="Google Business Profile"
+              disabled={imageControlsDisabled}
+              preparing={preparingTarget === GBP_IMAGE_TARGET}
+              onImageChange={(files, replaceId) => onImageChange(GBP_IMAGE_TARGET, files, replaceId)}
+              onRemoveImage={(id) => onRemoveImage(GBP_IMAGE_TARGET, id)}
+            />
+            {errorFor(GBP_IMAGE_TARGET)}
+          </div>
+
+          <div>
+            <p className="text-sm font-semibold text-black dark:text-[#E2E5E9]">SEO Actions</p>
+            <p className="mt-0.5 text-xs text-body dark:text-bodydark">Standard pages from the official template. The text is pre-filled; edit it only if this report needs something different. Up to {MAX_SECTION_IMAGES} images each.</p>
+            <div className="mt-3 space-y-3">
+              {sections.filter(section => !section.seasonLabel).map(renderSection)}
+            </div>
+            <p className="mt-5 text-sm font-semibold text-black dark:text-[#E2E5E9]">Quarterly Focus</p>
+            <p className="mt-0.5 text-xs text-body dark:text-bodydark">Seasonal audits. They are pre-selected when the report period falls in their season.</p>
+            <div className="mt-3 space-y-3">
+              {sections.filter(section => section.seasonLabel).map(renderSection)}
+            </div>
           </div>
 
           {reportError && (
@@ -195,7 +291,7 @@ export function QuarterlyReportConfigModal({
           <button
             type="button"
             onClick={onGenerate}
-            disabled={generating || preparingImage}
+            disabled={generating || preparingTarget !== null}
             className="flex items-center gap-2 rounded-lg bg-[#1A72D9] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1A72D9]/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}

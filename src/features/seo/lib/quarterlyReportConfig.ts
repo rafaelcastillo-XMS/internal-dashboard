@@ -35,11 +35,13 @@ export async function prepareGbpImageSelection(
   existing: GbpReportImage[],
   replaceId?: string,
   prepare: (file: File) => Promise<string> = prepareGbpImageDataUrl,
+  max = MAX_GBP_IMAGES,
+  label = 'Google Business Profile images',
 ): Promise<GbpReportImage[]> {
   if (!files.length) return existing
   if (replaceId && !existing.some(image => image.id === replaceId)) throw new Error('The image to replace is no longer available.')
-  if (replaceId ? files.length !== 1 : existing.length + files.length > MAX_GBP_IMAGES) {
-    throw new Error(replaceId ? 'Choose one replacement image.' : `You can add up to ${MAX_GBP_IMAGES} Google Business Profile images.`)
+  if (replaceId ? files.length !== 1 : existing.length + files.length > max) {
+    throw new Error(replaceId ? 'Choose one replacement image.' : `You can add up to ${max} ${label}.`)
   }
   const prepared: GbpReportImage[] = []
   // Decode sequentially to bound memory usage for multiple large local files.
@@ -87,7 +89,7 @@ function blobToDataUrl(file: Blob) {
   })
 }
 
-export async function prepareGbpImageDataUrl(file: File) {
+export async function prepareGbpImageDataUrl(file: File, maxSide = MAX_GBP_IMAGE_SIDE, forceJpeg = false) {
   const validationError = await validateGbpImageFile(file)
   if (validationError) throw new Error(validationError)
 
@@ -99,15 +101,136 @@ export async function prepareGbpImageDataUrl(file: File) {
     element.src = source
   })
 
-  const scale = Math.min(1, MAX_GBP_IMAGE_SIDE / image.naturalWidth, MAX_GBP_IMAGE_SIDE / image.naturalHeight)
+  const scale = Math.min(1, maxSide / image.naturalWidth, maxSide / image.naturalHeight)
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
   canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
   const context = canvas.getContext('2d')
   if (!context) throw new Error('The image could not be prepared for the PDF.')
 
+  if (forceJpeg) {
+    // JPEG has no alpha channel; paint white so transparent screenshots do not turn black.
+    context.fillStyle = '#ffffff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+  }
   context.drawImage(image, 0, 0, canvas.width, canvas.height)
-  return file.type === 'image/png'
+  return file.type === 'image/png' && !forceJpeg
     ? canvas.toDataURL('image/png')
     : canvas.toDataURL('image/jpeg', 0.9)
+}
+
+/** SEO action pages from the team's official quarterly template, in report order. */
+export const SEO_ACTION_SECTIONS = [
+  {
+    id: 'posts',
+    title: 'Google Posts',
+    text: 'We have created and published posts directly on your Google listing; these posts help you reach more customers and induce interaction with your business straight from the Google Search Engine. As a result, we are generating constant exposure to your business, enhancing your overall SEO, and improving your communication with your clients and new potential customers.',
+    defaultIncluded: true,
+  },
+  {
+    id: 'listings',
+    title: 'Local Listings & Business Directories',
+    text: 'A comprehensive local listing strategy is great for SEO as they build your visibility, provide plenty of information about your business and help drive backlinks to your website which improves your overall SEO. Our team is claiming new listings, updating, and enhancing them for the benefit of your business.',
+    defaultIncluded: true,
+  },
+  {
+    id: 'listings-enhancement',
+    title: 'Local Listings Enhancement',
+    text: 'Beyond claiming new listings, we continuously enhance the ones your business already has. We review each directory to keep your business name, address, phone number, hours and website consistent, and we add photos, service descriptions and categories wherever the platform allows it. Complete and accurate listings build trust with your customers and send stronger relevance signals to search engines.',
+    defaultIncluded: true,
+  },
+  {
+    id: 'reviews',
+    title: 'Reputation Management & Reviews',
+    text: 'We are constantly monitoring reviews and interacting with users or your customers. Any negative reviews are evaluated, communicated to you and adequately managed. We have edited and published reviews on multiple local listings in all applicable search engines and directories. See below a few samples:',
+    defaultIncluded: true,
+  },
+  {
+    id: 'content',
+    title: 'Content Creation',
+    text: 'We have created and published new content for your website during this period. Fresh, relevant content answers the questions your customers are searching for, expands the range of searches your website can appear in, and gives search engines more reasons to show your business in their results. See below some of the content published this quarter:',
+    defaultIncluded: false,
+  },
+  {
+    id: 'sitemap',
+    title: 'Sitemap Updated and Submission',
+    text: "We have updated your website sitemap to reflect changes and additions to the website. A sitemap is a file that provides an organized list of a website's pages, making it easier for search engines like Google to find and understand them. This helps with the process of indexing, which is when search engines store information about these pages in their database so they can show them as results when someone performs a search. In short, a sitemap acts as a guide to make the website's pages easier to find and appear in search results.",
+    defaultIncluded: true,
+  },
+] as const
+
+const NOV_JAN = { label: 'Nov–Jan', months: [11, 12, 1] }
+const MAY_JUL = { label: 'May–Jul', months: [5, 6, 7] }
+
+/** Audits that only apply to some quarters; pre-selected when the report period falls in their season. */
+export const SEASONAL_SECTIONS = [
+  {
+    id: 'meta-tags',
+    title: 'Meta Titles & Descriptions Optimization',
+    text: "We reviewed and optimized the meta titles and meta descriptions of your website's key pages. These are the title and short summary that appear for your pages in Google's search results. Clear, relevant and well-sized metadata helps search engines understand each page and encourages more people to click through to your website.",
+    season: NOV_JAN,
+  },
+  {
+    id: 'broken-links',
+    title: 'Broken Links Review',
+    text: "We scanned your website for broken links, which are links that lead to pages that no longer exist or return an error. Broken links interrupt your visitors' experience and waste the time search engines spend crawling your website. See below the status of the links detected and corrected during this period.",
+    season: NOV_JAN,
+  },
+  {
+    id: 'health-score',
+    title: 'Website Health Score',
+    text: 'The site health score summarizes the technical condition of your website, based on an audit of issues such as crawl errors, page speed, security and on-page structure. We monitor this score and address the issues found to keep your website in good technical shape for search engines. See below the evolution of the score during this period.',
+    season: NOV_JAN,
+  },
+  {
+    id: 'image-optimization',
+    title: 'Image Optimization',
+    text: 'We optimized the images on your website by compressing their file size, using modern web formats and adding descriptive alternative text. Lighter images make your pages load faster, especially on mobile devices, and descriptive alternative text helps search engines understand and display your images in search results.',
+    season: MAY_JUL,
+  },
+  {
+    id: 'plagiarism',
+    title: 'Content Originality Review',
+    text: 'We audited your website content for originality and duplication. Search engines favor unique content, and duplicated text, whether copied from other websites or repeated across your own pages, can limit how well your pages perform in search results. See below the results of the review and the actions taken.',
+    season: MAY_JUL,
+  },
+] as const
+
+/** Month (1-12) at the middle of the period, so a Nov 3 – Jan 31 report counts as Nov–Jan. */
+export function getPeriodMidMonth(period: QuarterlyReportPeriod) {
+  const middle = (Date.parse(period.startDate) + Date.parse(period.endDate)) / 2
+  return new Date(middle).getUTCMonth() + 1
+}
+
+export const MAX_SECTION_IMAGES = 6
+const MAX_SECTION_IMAGE_SIDE = 1600
+
+export interface ReportSectionState {
+  id: string
+  title: string
+  text: string
+  included: boolean
+  images: GbpReportImage[]
+  /** Set on seasonal audits, e.g. 'Nov–Jan'. */
+  seasonLabel?: string
+}
+
+export function createDefaultReportSections(period?: QuarterlyReportPeriod): ReportSectionState[] {
+  const month = period ? getPeriodMidMonth(period) : null
+  return [
+    ...SEO_ACTION_SECTIONS.map(section => ({ id: section.id, title: section.title, text: section.text, included: section.defaultIncluded, images: [] })),
+    ...SEASONAL_SECTIONS.map(section => ({
+      id: section.id,
+      title: section.title,
+      text: section.text,
+      included: month !== null && (section.season.months as readonly number[]).includes(month),
+      images: [],
+      seasonLabel: section.season.label,
+    })),
+  ]
+}
+
+/** Section evidence is re-encoded as JPEG so a report with many screenshots stays within storage limits. */
+export function prepareSectionImageDataUrl(file: File) {
+  return prepareGbpImageDataUrl(file, MAX_SECTION_IMAGE_SIDE, true)
 }

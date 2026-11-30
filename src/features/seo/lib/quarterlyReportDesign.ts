@@ -3,8 +3,8 @@ import { clean } from './exportQuarterlySeoReport'
 
 type RGB = [number, number, number]
 export const REPORT = {
-  // Matches the xms-blue brand token in tailwind.config.js (#1A72D9).
-  brandBlue: [26, 114, 217] as RGB,
+  // Text blue of the SEO team's official letterhead (Folio-Vertical-NUM-XMS, #1C4587).
+  brandBlue: [28, 69, 135] as RGB,
   teal: [20, 116, 110] as RGB,
   amber: [153, 92, 33] as RGB,
   ink: [30, 46, 62] as RGB,
@@ -13,10 +13,18 @@ export const REPORT = {
   paper: [249, 250, 248] as RGB,
   pale: [237, 243, 247] as RGB,
   white: [255, 255, 255] as RGB,
-  margin: 22,
+  // US Letter, matching the official letterhead; content stays 166 mm wide and centred.
+  pageWidth: 215.9,
+  pageHeight: 279.4,
+  margin: 25,
   width: 166,
-  bottom: 265,
+  right: 191,
+  bottom: 249,
 }
+
+export interface Letterhead { header?: string; footer?: string }
+const HEADER_HEIGHT = 215.9 * 387 / 2048
+const FOOTER_HEIGHT = 215.9 * 151 / 2008
 
 export interface ReportFonts { regular: string; bold: string; display: string }
 
@@ -37,7 +45,7 @@ export class QuarterlyReportLayout {
   private sectionTitle = ''
   private sectionLabel = ''
 
-  constructor(readonly pdf: jsPDF, readonly period: string, readonly client: string, fonts?: ReportFonts) {
+  constructor(readonly pdf: jsPDF, readonly period: string, readonly client: string, fonts?: ReportFonts, private letterhead: Letterhead = {}) {
     registerReportFonts(pdf, fonts)
     this.sans = fonts ? 'ReportSans' : 'helvetica'
     this.display = fonts ? 'ReportDisplay' : 'times'
@@ -89,25 +97,40 @@ export class QuarterlyReportLayout {
     return this.text(value, x, y, width, size, color)
   }
 
+  /** Official letterhead: header wave with logo, footer bar with contact details. */
+  chrome() {
+    const { pdf } = this
+    const { pageWidth: w, pageHeight: h } = REPORT
+    pdf.setFillColor(...REPORT.white)
+    pdf.rect(0, 0, w, h, 'F')
+    try {
+      if (!this.letterhead.header) throw new Error('missing header')
+      pdf.addImage(this.letterhead.header, 'PNG', 0, 0, w, HEADER_HEIGHT, 'letterhead-header')
+    } catch {
+      pdf.setFillColor(...REPORT.brandBlue)
+      pdf.rect(0, 0, w, 8, 'F')
+    }
+    try {
+      if (!this.letterhead.footer) throw new Error('missing footer')
+      pdf.addImage(this.letterhead.footer, 'PNG', 0, h - FOOTER_HEIGHT, w, FOOTER_HEIGHT, 'letterhead-footer')
+    } catch {
+      pdf.setFillColor(...REPORT.brandBlue)
+      pdf.rect(0, h - FOOTER_HEIGHT, w, FOOTER_HEIGHT, 'F')
+    }
+  }
+
   page(title: string, label: string, continued = false) {
     this.sectionTitle = title
     this.sectionLabel = label
     const { pdf } = this
     pdf.addPage()
-    pdf.setFillColor(...REPORT.paper)
-    pdf.rect(0, 0, 210, 297, 'F')
-    pdf.setFillColor(...REPORT.brandBlue)
-    pdf.rect(0, 0, 5, 297, 'F')
-    this.label('XMS / SEARCH INTELLIGENCE', 22, 16, REPORT.brandBlue)
+    this.chrome()
+    this.label(`${label}${continued ? ' / CONTINUED' : ''}`, REPORT.margin, 37, REPORT.brandBlue)
     pdf.setFont(this.sans, 'normal')
     pdf.setFontSize(7.5)
     pdf.setTextColor(...REPORT.muted)
-    pdf.text(clean(this.period), 188, 16, { align: 'right' })
-    pdf.setDrawColor(...REPORT.line)
-    pdf.setLineWidth(0.25)
-    pdf.line(22, 23, 188, 23)
-    this.label(`${label}${continued ? ' / CONTINUED' : ''}`, 22, 35, REPORT.brandBlue)
-    return this.title(title, 22, 50) + 7
+    pdf.text(clean(this.period), REPORT.right, 37, { align: 'right' })
+    return this.title(title, REPORT.margin, 50) + 7
   }
 
   ensure(y: number, height: number) {
@@ -120,7 +143,7 @@ export class QuarterlyReportLayout {
     const lines: string[] = this.pdf.splitTextToSize(clean(text), REPORT.width)
     for (const line of lines) {
       y = this.ensure(y, size * 0.5292)
-      this.text(line, 22, y, REPORT.width, size)
+      this.text(line, REPORT.margin, y, REPORT.width, size)
       y += size * 0.5292
     }
     return y + 5
@@ -129,15 +152,15 @@ export class QuarterlyReportLayout {
   panel(label: string, text: string, y: number, dark = false) {
     this.pdf.setFont(this.sans, 'normal')
     this.pdf.setFontSize(10)
-    const lines: string[] = this.pdf.splitTextToSize(clean(text), 148)
+    const lines: string[] = this.pdf.splitTextToSize(clean(text), REPORT.width - 18)
     const height = 23 + lines.length * 5.3
     y = this.ensure(y, height + 7)
     this.pdf.setFillColor(...(dark ? REPORT.brandBlue : REPORT.pale))
-    this.pdf.rect(22, y, REPORT.width, height, 'F')
+    this.pdf.rect(REPORT.margin, y, REPORT.width, height, 'F')
     this.pdf.setFillColor(...REPORT.brandBlue)
-    this.pdf.rect(22, y, 1.2, height, 'F')
-    this.label(label, 30, y + 10, dark ? REPORT.white : REPORT.brandBlue)
-    this.text(text, 30, y + 20, 148, 10, dark ? REPORT.white : REPORT.ink)
+    this.pdf.rect(REPORT.margin, y, 1.2, height, 'F')
+    this.label(label, REPORT.margin + 8, y + 10, dark ? REPORT.white : REPORT.brandBlue)
+    this.text(text, REPORT.margin + 8, y + 20, REPORT.width - 18, 10, dark ? REPORT.white : REPORT.ink)
     return y + height + 9
   }
 
@@ -147,11 +170,11 @@ export class QuarterlyReportLayout {
     this.pdf.setFont(this.sans, 'normal')
     this.pdf.setFontSize(8)
     const detailLines = Math.max(...items.map(item => this.pdf.splitTextToSize(clean(item.detail ?? ''), width - 14).length))
-    const height = 42 + detailLines * 4.3
+    const height = 38 + detailLines * 4.3
     y = this.ensure(y, height + 8)
     items.forEach((item, i) => {
-      const x = 22 + i * (width + gap)
-      this.pdf.setFillColor(...REPORT.white)
+      const x = REPORT.margin + i * (width + gap)
+      this.pdf.setFillColor(...REPORT.pale)
       this.pdf.rect(x, y, width, height, 'F')
       this.pdf.setFillColor(...(item.color ?? REPORT.brandBlue))
       this.pdf.rect(x, y, width, 0.9, 'F')
@@ -161,12 +184,12 @@ export class QuarterlyReportLayout {
       const valueSize = Math.min(26, 26 * (width - 14) / Math.max(this.pdf.getTextWidth(clean(item.value)), 1))
       this.text(item.value, x + 7, y + 20, width - 14, valueSize, REPORT.brandBlue, 'bold')
       this.text(item.label, x + 7, y + 29, width - 14, 9, REPORT.ink, 'bold')
-      if (item.detail) this.text(item.detail, x + 7, y + 40, width - 14, 8, item.color ?? REPORT.muted)
+      if (item.detail) this.text(item.detail, x + 7, y + 37, width - 14, 8, item.color ?? REPORT.muted)
     })
-    return y + height + 12
+    return y + height + 9
   }
 
-  table(headers: string[], rows: string[][], widths: number[], y: number, accents?: (RGB | undefined)[], origin = 22) {
+  table(headers: string[], rows: string[][], widths: number[], y: number, accents?: (RGB | undefined)[], origin: number = REPORT.margin) {
     const tableWidth = widths.reduce((sum, width) => sum + width, 0)
     const header = (top: number) => {
       this.pdf.setFillColor(...REPORT.brandBlue)
@@ -211,10 +234,10 @@ export class QuarterlyReportLayout {
     y = this.ensure(y, 101)
     if (!values.length) return this.panel('Trend data', 'No organic click trend is available for this reporting period.', y)
     const { pdf } = this
-    pdf.setFillColor(...REPORT.white)
-    pdf.rect(22, y, REPORT.width, 93, 'F')
-    this.label('ORGANIC CLICKS / REPORTING PERIOD', 30, y + 11, REPORT.brandBlue)
-    const left = 41, top = y + 24, width = 134, height = 48
+    pdf.setFillColor(...REPORT.pale)
+    pdf.rect(REPORT.margin, y, REPORT.width, 93, 'F')
+    this.label('ORGANIC CLICKS / REPORTING PERIOD', REPORT.margin + 8, y + 11, REPORT.brandBlue)
+    const left = REPORT.margin + 19, top = y + 24, width = 134, height = 48
     const max = Math.max(...values.filter(Number.isFinite), 1)
     const magnitude = 10 ** Math.floor(Math.log10(max))
     const ceiling = Math.ceil(max / magnitude) * magnitude
@@ -255,9 +278,9 @@ export class QuarterlyReportLayout {
   performanceScore(score: number, status: string, y: number) {
     y = this.ensure(y, 86)
     const { pdf } = this
-    pdf.setFillColor(...REPORT.white)
-    pdf.rect(22, y, REPORT.width, 76, 'F')
-    const cx = 59, cy = y + 37, radius = 23
+    pdf.setFillColor(...REPORT.pale)
+    pdf.rect(REPORT.margin, y, REPORT.width, 70, 'F')
+    const cx = REPORT.margin + 37, cy = y + 37, radius = 23
     const segments = 80
     const progress = Math.max(0, Math.min(100, score)) / 100
     const accent = score >= 90 ? REPORT.teal : REPORT.amber
@@ -277,12 +300,12 @@ export class QuarterlyReportLayout {
     pdf.setFontSize(9)
     pdf.setTextColor(...REPORT.muted)
     pdf.text('/ 100', cx, cy + 10, { align: 'center' })
-    this.label('MOBILE PERFORMANCE', 98, y + 22, REPORT.brandBlue)
-    this.text(status, 98, y + 35, 79, 14, accent, 'bold')
-    this.text('Latest available measurement', 98, y + 59, 79, 9, REPORT.muted)
+    this.label('MOBILE PERFORMANCE', REPORT.margin + 76, y + 22, REPORT.brandBlue)
+    this.text(status, REPORT.margin + 76, y + 35, 79, 14, accent, 'bold')
+    this.text('Latest available measurement', REPORT.margin + 76, y + 59, 79, 9, REPORT.muted)
     pdf.setLineCap('butt')
     pdf.setLineWidth(0.25)
-    return y + 84
+    return y + 78
   }
 
   finish() {
@@ -292,12 +315,11 @@ export class QuarterlyReportLayout {
       pdf.setPage(page)
       pdf.setDrawColor(...REPORT.line)
       pdf.setLineWidth(0.25)
-      pdf.line(22, 276, 188, 276)
-      this.singleLine(this.client, 22, 283, 140)
+      pdf.line(REPORT.margin, 253, REPORT.right, 253)
+      this.singleLine(`${this.client} / Xperience Ai Marketing`, REPORT.margin, 258.5, 140)
       pdf.setFont(this.sans, 'bold')
       pdf.setFontSize(7)
-      pdf.text(`${String(page).padStart(2, '0')} / ${String(count).padStart(2, '0')}`, 188, 283, { align: 'right' })
-      this.text('Xperience Marketing Solutions', 22, 289, 130, 7, REPORT.muted)
+      pdf.text(`${String(page).padStart(2, '0')} / ${String(count).padStart(2, '0')}`, REPORT.right, 258.5, { align: 'right' })
     }
     pdf.setPage(count)
   }

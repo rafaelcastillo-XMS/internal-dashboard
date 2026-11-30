@@ -1,18 +1,21 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { QuarterlyReportConfigModal } from './QuarterlyReportConfigModal'
+import { createDefaultReportSections } from '../lib/quarterlyReportConfig'
 
 const baseProps = {
   period: { startDate: '2026-07-29', endDate: '2026-10-27' },
   title: 'Q3 Client Report',
   images: [],
-  imageError: '',
+  sections: [],
+  imageError: null,
   reportError: '',
-  preparingImage: false,
+  preparingTarget: null,
   generating: false,
   onTitleChange: () => undefined,
   onImageChange: () => undefined,
   onRemoveImage: () => undefined,
+  onSectionChange: () => undefined,
   onClose: () => undefined,
   onGenerate: () => undefined,
 }
@@ -61,10 +64,33 @@ describe('QuarterlyReportConfigModal', () => {
   })
 
   it('disables file selection and removal while images are being prepared', () => {
-    const html = renderToStaticMarkup(<QuarterlyReportConfigModal {...baseProps} preparingImage images={[
+    const html = renderToStaticMarkup(<QuarterlyReportConfigModal {...baseProps} preparingTarget="gbp" images={[
       { id: 'one', name: 'views.png', dataUrl: 'data:image/png;base64,AAAA' },
     ]} />)
     expect(html).toMatch(/<input[^>]*type="file"[^>]*disabled=""/)
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Remove Google Business Profile image 1"/)
   })
+
+  it('lists the SEO action sections with editable template text, hiding fields of excluded sections', () => {
+    const sections = createDefaultReportSections()
+    const html = renderToStaticMarkup(<QuarterlyReportConfigModal {...baseProps} sections={sections} imageError={{ target: 'posts', message: 'Posts upload failed' }} />)
+    for (const section of sections) expect(html).toContain(section.title.replace('&', '&amp;'))
+    expect(html).toContain('aria-label="Google Posts text"')
+    expect(html).toContain('these posts help you reach more customers')
+    expect(html).toContain('aria-label="Add Google Posts images"')
+    // Content creation is opt-in, so its text and uploader stay hidden until checked.
+    expect(html).not.toContain('aria-label="Content Creation text"')
+    expect(html).toContain('Posts upload failed')
+  })
+
+  it('groups seasonal audits under Quarterly Focus with their season badge', () => {
+    const sections = createDefaultReportSections({ startDate: '2025-11-03', endDate: '2026-01-31' })
+    const html = renderToStaticMarkup(<QuarterlyReportConfigModal {...baseProps} sections={sections} />)
+    expect(html.indexOf('Sitemap Updated and Submission')).toBeLessThan(html.indexOf('Quarterly Focus'))
+    expect(html.indexOf('Quarterly Focus')).toBeLessThan(html.indexOf('Broken Links Review'))
+    expect(html).toContain('Nov–Jan')
+    expect(html).toContain('aria-label="Broken Links Review text"')
+    expect(html).not.toContain('aria-label="Image Optimization text"')
+  })
 })
+
