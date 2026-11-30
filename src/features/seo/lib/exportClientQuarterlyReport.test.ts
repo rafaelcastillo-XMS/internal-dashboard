@@ -49,7 +49,7 @@ describe('client quarterly report PDF', () => {
     const content = vi.mocked(pdf.text).mock.calls.map(call => call[0]).flat().join(' ')
     expect(content).toContain('100 organic clicks')
     expect(content).toContain('Conversions generated from SEO')
-    expect(content).toContain('40% vs. previous quarter')
+    expect(content).toContain('40% vs. previous period')
     expect(pdf.getFontList()).toMatchObject({ ReportSans: ['normal', 'bold'], ReportDisplay: ['normal'] })
     expect(pdf.getNumberOfPages()).toBe(12)
     expect(pdf.output('arraybuffer').byteLength).toBeGreaterThan(20000)
@@ -129,6 +129,24 @@ describe('client quarterly report PDF', () => {
     expect(content).toContain('04 / QUARTERLY FOCUS')
     expect(content.indexOf('POSTS-TEXT')).toBeLessThan(content.indexOf('BROKEN-TEXT'))
     expect(content.indexOf('BROKEN-TEXT')).toBeLessThan(content.indexOf('Organic traffic'))
+  })
+
+  it('calls only a roughly three-month report quarterly', () => {
+    class InspectedPdf extends jsPDF {
+      constructor() {
+        super({ unit: 'mm', format: 'letter' })
+        vi.spyOn(this as jsPDF, 'text')
+      }
+    }
+    const cover = (startDate: string, endDate: string) => {
+      const pdf = buildClientQuarterlyPdf({ data: { ...DATA, period: { startDate, endDate } }, clientName: 'Example' }, InspectedPdf)
+      return vi.mocked(pdf.text).mock.calls.map(call => call[0]).flat().join(' ')
+    }
+    expect(cover('2026-08-01', '2026-10-31')).toContain('SEO QUARTERLY REPORT')
+    const monthly = cover('2026-10-01', '2026-10-31')
+    expect(monthly).toContain('SEO REPORT')
+    expect(monthly).not.toContain('QUARTERLY')
+    expect(monthly).not.toMatch(/previous quarter/i)
   })
 
   it('paginates long table content without dropping text or drawing over the footer', () => {

@@ -52,7 +52,12 @@ interface ClientQuarterlyReportOptions {
 interface ReportAssets { clientLogo?: string; letterhead?: Letterhead; gbpImage?: string; gbpImages?: string[]; fonts?: ReportFonts }
 
 function deltaColor(delta: number) { return delta >= 0 ? REPORT.teal : REPORT.muted }
-function deltaLabel(delta: number, unit = '%') { return `${delta > 0 ? '+' : ''}${delta}${unit} vs. previous quarter` }
+/** Free date ranges are allowed; only a roughly three-month range is called quarterly. */
+function reportLabel({ startDate, endDate }: { startDate: string; endDate: string }) {
+  const days = Math.round((Date.parse(endDate) - Date.parse(startDate)) / 86400000) + 1
+  return days >= 85 && days <= 95 ? 'SEO Quarterly Report' : 'SEO Report'
+}
+function deltaLabel(delta: number, unit = '%') { return `${delta > 0 ? '+' : ''}${delta}${unit} vs. previous period` }
 
 function sectionPage(layout: QuarterlyReportLayout, section: ReportSection, label: string) {
   const { pdf } = layout
@@ -92,7 +97,7 @@ function cover(layout: QuarterlyReportLayout, options: ClientQuarterlyReportOpti
   const { pdf } = layout
   const center = REPORT.pageWidth / 2
   layout.chrome()
-  layout.label(`SEO Quarterly Report  |  ${layout.period}`, REPORT.margin, 62, REPORT.muted)
+  layout.label(`${reportLabel(options.data.period)}  |  ${layout.period}`, REPORT.margin, 62, REPORT.muted)
   layout.title('Organic SEO\nReport', REPORT.margin, 84, REPORT.width, 40)
 
   pdf.setFillColor(...REPORT.pale)
@@ -139,7 +144,7 @@ export function buildClientQuarterlyPdf(options: ClientQuarterlyReportOptions, P
   const sections = Object.fromEntries(Object.entries(sectionNames).map(([key, name], i) => [key, `${String(i + 1).padStart(2, '0')} / ${name}`])) as Record<keyof typeof sectionNames, string>
 
   let y = layout.page('About this report', sections.overview)
-  y = layout.paragraph(`A quarterly perspective on search visibility for ${clientName}: how people discovered your website, which content attracted their attention, and where the next opportunities lie.`, y, 12)
+  y = layout.paragraph(`A clear perspective on search visibility for ${clientName}: how people discovered your website, which content attracted their attention, and where the next opportunities lie.`, y, 12)
   y = layout.panel('The reporting period', period, y + 5, true)
   y = layout.paragraph('Start with the executive summary for the main results, then explore the detail behind each area of performance.', y)
   y = layout.table(['IN THIS REPORT', 'WHAT IT TELLS YOU'], [
@@ -150,10 +155,10 @@ export function buildClientQuarterlyPdf(options: ClientQuarterlyReportOptions, P
     ['Search Console', 'Visibility, organic clicks, search terms, pages, devices and locations'],
     ['Website foundations', 'Backlinks and mobile speed'],
   ], [59, 107], y + 5)
-  layout.paragraph('Comparisons use the previous reporting period. Technical scores and backlink metrics reflect the latest available measurements, which may fall outside this quarter.', y + 2, 9)
+  layout.paragraph('Comparisons use the previous reporting period. Technical scores and backlink metrics reflect the latest available measurements, which may fall outside this period.', y + 2, 9)
 
   y = layout.page('Quarterly executive summary', sections.overview)
-  y = layout.paragraph(`During ${period}, your website earned ${t.clicks} organic clicks from Google, ${describeClicksTrend(t.clicksDelta)} compared with the previous quarter (${t.prevClicks}).`, y, 12)
+  y = layout.paragraph(`During ${period}, your website earned ${t.clicks} organic clicks from Google, ${describeClicksTrend(t.clicksDelta)} compared with the previous period (${t.prevClicks}).`, y, 12)
   y = layout.metrics([
     { label: 'Organic clicks', value: t.clicks, detail: deltaLabel(t.clicksDelta), color: deltaColor(t.clicksDelta) },
     { label: 'Search impressions', value: t.impressions, detail: deltaLabel(t.impressionsDelta), color: deltaColor(t.impressionsDelta) },
@@ -199,7 +204,7 @@ export function buildClientQuarterlyPdf(options: ClientQuarterlyReportOptions, P
     y = layout.paragraph('Conversions are the valuable actions recorded for visitors who arrived from organic Google search, such as an enquiry, an initiated call or a purchase. The actions included depend on your analytics configuration.', y, 12)
     y = layout.metrics([
       { label: 'Conversions from SEO', value: String(c.current), detail: deltaLabel(c.delta), color: deltaColor(c.delta) },
-      { label: 'Previous quarter', value: String(c.previous), detail: 'Recorded conversions' },
+      { label: 'Previous period', value: String(c.previous), detail: 'Recorded conversions' },
     ], y + 8)
     layout.panel('From attention to action', 'These recorded actions help connect search visibility with business interest. They are analytics events; they should not be interpreted as confirmed sales unless your tracking specifically measures sales.', y, true)
   }
@@ -209,7 +214,7 @@ export function buildClientQuarterlyPdf(options: ClientQuarterlyReportOptions, P
   y = layout.chart(t.series, t.labels, y + 3)
   y = layout.metrics([
     { label: 'Average click-through rate', value: t.ctr, detail: 'Share of impressions that became clicks' },
-    { label: 'Previous quarter impressions', value: t.prevImpressions, detail: 'Comparison period' },
+    { label: 'Previous period impressions', value: t.prevImpressions, detail: 'Comparison period' },
   ], y)
 
   y = layout.page('Top keywords', sections.searchConsole)
@@ -288,15 +293,15 @@ export function buildClientQuarterlyPdf(options: ClientQuarterlyReportOptions, P
     const drDelta = prevSnap?.domain_rating != null && latestSnap.domain_rating != null ? Math.round((latestSnap.domain_rating - prevSnap.domain_rating) * 10) / 10 : null
     const blDelta = prevSnap?.backlinks != null && latestSnap.backlinks != null ? latestSnap.backlinks - prevSnap.backlinks : null
     y = layout.metrics([
-      { label: 'Domain Rating / Ahrefs', value: String(latestSnap.domain_rating ?? '-'), detail: drDelta == null ? 'Latest available snapshot' : deltaLabel(drDelta, ' pts').replace('previous quarter', 'previous snapshot') },
-      { label: 'Total backlinks', value: String(latestSnap.backlinks ?? '-'), detail: blDelta == null ? 'Latest available snapshot' : deltaLabel(blDelta, ' links').replace('previous quarter', 'previous snapshot') },
+      { label: 'Domain Rating / Ahrefs', value: String(latestSnap.domain_rating ?? '-'), detail: drDelta == null ? 'Latest available snapshot' : deltaLabel(drDelta, ' pts').replace('previous period', 'previous snapshot') },
+      { label: 'Total backlinks', value: String(latestSnap.backlinks ?? '-'), detail: blDelta == null ? 'Latest available snapshot' : deltaLabel(blDelta, ' links').replace('previous period', 'previous snapshot') },
     ], y + 6)
     y = layout.metrics([
       { label: 'Referring domains', value: String(latestSnap.referring_domains ?? '-') },
       { label: 'Organic keywords / Ahrefs', value: String(latestSnap.organic_keywords ?? '-') },
     ], y)
     if (latestSnap.snapshot_date) y = layout.paragraph(`Latest snapshot: ${latestSnap.snapshot_date}`, y, 9)
-    layout.panel('Quality over volume', 'Link relevance and quality matter more than the total alone. Changes here compare the available Ahrefs snapshots and may not match the reporting-quarter boundaries.', y)
+    layout.panel('Quality over volume', 'Link relevance and quality matter more than the total alone. Changes here compare the available Ahrefs snapshots and may not match the reporting-period boundaries.', y)
   } else layout.panel('Data availability', 'Domain authority data will appear when an Ahrefs snapshot is available for this client.', y + 6)
 
   y = layout.page('Site speed & experience', sections.foundations)
@@ -320,13 +325,13 @@ export function buildClientQuarterlyPdf(options: ClientQuarterlyReportOptions, P
   layout.text('A clearer understanding today.\nA stronger direction for tomorrow.', m, 135, REPORT.width, 13)
   pdf.setDrawColor(...REPORT.line)
   pdf.line(m, 162, REPORT.right, 162)
-  layout.text('Let\'s discuss your next quarter.', m, 178, REPORT.width, 14, REPORT.brandBlue, 'bold')
+  layout.text('Let\'s discuss your next steps.', m, 178, REPORT.width, 14, REPORT.brandBlue, 'bold')
   layout.text('Contact your team to review these findings\nand align the next priorities for your business.', m, 190, REPORT.width, 11)
   layout.text('Office: (772) 905-3005 / (813) 336-1406', m, 222, REPORT.width, 15, REPORT.brandBlue, 'bold')
   layout.text('XperienceAiMarketing.com', m, 233, REPORT.width, 11, REPORT.brandBlue)
   pdf.link(m, 228, 60, 7, { url: 'https://xperienceaimarketing.com' })
   layout.finish()
-  pdf.setProperties({ title: `${clientName} - SEO Quarterly Report - ${period}`, subject: 'Quarterly SEO performance report', author: 'Xperience Ai Marketing' })
+  pdf.setProperties({ title: `${clientName} - ${reportLabel(data.period)} - ${period}`, subject: 'SEO performance report', author: 'Xperience Ai Marketing' })
   return pdf
 }
 

@@ -3,19 +3,48 @@ export interface QuarterlyReportPeriod {
   endDate: string
 }
 
-export function getQuarterlyMonthLabels(endDate: string, locale = 'en-US') {
-  const [year, month] = endDate.split('-').map(Number)
-  const endMonth = new Date(Date.UTC(year, month - 1, 1))
-  const formatter = new Intl.DateTimeFormat(locale, {
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  })
+const MAX_PERIOD_DAYS = 366
+export const SELECTABLE_MONTHS = 12
 
-  return [2, 1, 0].map((monthsAgo) => {
-    const date = new Date(Date.UTC(endMonth.getUTCFullYear(), endMonth.getUTCMonth() - monthsAgo, 1))
-    return formatter.format(date)
+const isoDay = (date: Date) => date.toISOString().slice(0, 10)
+const monthStart = (month: string) => new Date(`${month}-01T00:00:00Z`)
+
+/** Last 12 calendar months (oldest first) as 'YYYY-MM', including the current, partial month. */
+export function getSelectableMonths(today = isoDay(new Date()), locale = 'en-US') {
+  const current = monthStart(today.slice(0, 7))
+  const formatter = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  return Array.from({ length: SELECTABLE_MONTHS }, (_, i) => {
+    const date = new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() - (SELECTABLE_MONTHS - 1 - i), 1))
+    return { value: isoDay(date).slice(0, 7), label: formatter.format(date) }
   })
+}
+
+/** Whole months from `from` to `to`; a current month ends today rather than in the future. */
+export function getMonthRangePeriod(from: string, to: string, today = isoDay(new Date())): QuarterlyReportPeriod {
+  const end = monthStart(to)
+  const lastDay = isoDay(new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0)))
+  return { startDate: `${from}-01`, endDate: lastDay < today ? lastDay : today }
+}
+
+/** The last three complete months, matching how quarterly reports are delivered. */
+export function getDefaultReportPeriod(today = isoDay(new Date())): QuarterlyReportPeriod {
+  const months = getSelectableMonths(today)
+  return getMonthRangePeriod(months[SELECTABLE_MONTHS - 4].value, months[SELECTABLE_MONTHS - 2].value, today)
+}
+
+export function validateReportPeriod({ startDate, endDate }: QuarterlyReportPeriod, today = isoDay(new Date())) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) return 'Choose a start and end date.'
+  if (startDate > endDate) return 'The start date must be before the end date.'
+  if (endDate > today) return 'The end date cannot be in the future.'
+  if ((Date.parse(endDate) - Date.parse(startDate)) / 86400000 + 1 > MAX_PERIOD_DAYS) return 'Choose a period of 12 months or less.'
+  return null
+}
+
+/** Same-length period immediately before, mirroring server/quarterlyReport.js. */
+export function getComparisonPeriod({ startDate, endDate }: QuarterlyReportPeriod): QuarterlyReportPeriod {
+  const days = Math.round((Date.parse(endDate) - Date.parse(startDate)) / 86400000) + 1
+  const prevEnd = Date.parse(startDate) - 86400000
+  return { startDate: isoDay(new Date(prevEnd - (days - 1) * 86400000)), endDate: isoDay(new Date(prevEnd)) }
 }
 
 export const GBP_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const

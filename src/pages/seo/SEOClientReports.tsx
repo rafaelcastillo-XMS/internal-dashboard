@@ -1,13 +1,15 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { Download, Trash2, FileText } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { useSEODashboardState, getDateRange, formatDateLabel } from '@/features/seo/hooks/useSEODashboardState'
+import { useSEODashboardState, formatDateLabel } from '@/features/seo/hooks/useSEODashboardState'
 import { QuarterlyReportConfigModal, GBP_IMAGE_TARGET } from '@/features/seo/components/QuarterlyReportConfigModal'
 import { safeDomain } from '@/features/seo/lib/exportQuarterlySeoReport'
 import { buildClientQuarterlyReportBlob } from '@/features/seo/lib/exportClientQuarterlyReport'
 import type { QuarterlyReportData, AhrefsSnapshot } from '@/features/seo/lib/exportClientQuarterlyReport'
 import {
   createDefaultReportSections,
+  getDefaultReportPeriod,
+  validateReportPeriod,
   MAX_SECTION_IMAGES,
   prepareGbpImageDataUrl,
   prepareGbpImageSelection,
@@ -59,7 +61,7 @@ export function SEOClientReports() {
   useEffect(() => { loadReports() }, [loadReports])
 
   function openReportConfig() {
-    const period = getDateRange(90)
+    const period = getDefaultReportPeriod()
     setReportPeriod(period)
     setReportSections(createDefaultReportSections(period))
     setError('')
@@ -85,6 +87,15 @@ export function SEOClientReports() {
   function setTargetImages(target: string, update: (images: GbpReportImage[]) => GbpReportImage[]) {
     if (target === GBP_IMAGE_TARGET) setGbpImages(update)
     else setReportSections(current => current.map(section => section.id === target ? { ...section, images: update(section.images) } : section))
+  }
+
+  function changePeriod(period: QuarterlyReportPeriod) {
+    setReportPeriod(period)
+    // Seasonal audits follow the period; fixed SEO actions keep the user's choices.
+    const defaults = createDefaultReportSections(period)
+    setReportSections(current => current.map(section => section.seasonLabel
+      ? { ...section, included: defaults.find(item => item.id === section.id)?.included ?? section.included }
+      : section))
   }
 
   function updateSection(id: string, change: Partial<Pick<ReportSectionState, 'included' | 'text'>>) {
@@ -124,6 +135,8 @@ export function SEOClientReports() {
 
   async function handleGenerate() {
     if (!state.selectedClientId || !state.selectedGscSite || !reportPeriod || generating || imageBusy.current) return
+    const periodError = validateReportPeriod(reportPeriod)
+    if (periodError) { setError(periodError); return }
     setGenerating(true)
     setError('')
     try {
@@ -277,6 +290,7 @@ export function SEOClientReports() {
           preparingTarget={preparingTarget}
           generating={generating}
           onTitleChange={setTitle}
+          onPeriodChange={changePeriod}
           onImageChange={(target, files, replaceId) => { void handleImageChange(target, files, replaceId) }}
           onRemoveImage={removeImage}
           onSectionChange={updateSection}

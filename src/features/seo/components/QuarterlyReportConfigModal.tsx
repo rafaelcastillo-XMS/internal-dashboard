@@ -1,8 +1,11 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { FileText, ImagePlus, Loader2, Trash2, X } from 'lucide-react'
 import { formatDateLabel } from '@/features/seo/hooks/useSEODashboardState'
 import {
-  getQuarterlyMonthLabels,
+  getComparisonPeriod,
+  getMonthRangePeriod,
+  getSelectableMonths,
+  validateReportPeriod,
   MAX_GBP_IMAGES,
   MAX_SECTION_IMAGES,
   type GbpReportImage,
@@ -23,6 +26,7 @@ interface QuarterlyReportConfigModalProps {
   preparingTarget: string | null
   generating: boolean
   onTitleChange: (title: string) => void
+  onPeriodChange: (period: QuarterlyReportPeriod) => void
   onImageChange: (target: string, files: File[], replaceId?: string) => void
   onRemoveImage: (target: string, id: string) => void
   onSectionChange: (id: string, change: Partial<Pick<ReportSectionState, 'included' | 'text'>>) => void
@@ -119,6 +123,7 @@ export function QuarterlyReportConfigModal({
   preparingTarget,
   generating,
   onTitleChange,
+  onPeriodChange,
   onImageChange,
   onRemoveImage,
   onSectionChange,
@@ -126,6 +131,20 @@ export function QuarterlyReportConfigModal({
   onGenerate,
 }: QuarterlyReportConfigModalProps) {
   const imageControlsDisabled = generating || preparingTarget !== null
+  const months = getSelectableMonths()
+  const [periodMode, setPeriodMode] = useState<'months' | 'custom'>('months')
+  const [fromMonth, setFromMonth] = useState(period.startDate.slice(0, 7))
+  const [toMonth, setToMonth] = useState(period.endDate.slice(0, 7))
+  const periodError = validateReportPeriod(period)
+  const comparison = periodError ? null : getComparisonPeriod(period)
+  const selectMonths = (from: string, to: string) => {
+    // Keep the range ordered when one end moves past the other.
+    const [start, end] = from <= to ? [from, to] : [to, from]
+    setFromMonth(start)
+    setToMonth(end)
+    onPeriodChange(getMonthRangePeriod(start, end))
+  }
+  const fieldClass = 'w-full rounded-lg border border-stroke bg-transparent px-3 py-2.5 text-sm text-black outline-none transition-colors focus:border-[#1A72D9] disabled:opacity-60 dark:border-strokedark dark:text-[#E2E5E9] dark:[color-scheme:dark]'
   const errorFor = (target: string) => imageError?.target === target
     ? <p className="mt-2 text-xs text-danger" role="alert">{imageError.message}</p>
     : null
@@ -227,17 +246,61 @@ export function QuarterlyReportConfigModal({
           </div>
 
           <div>
-            <p className="mb-2 text-sm font-semibold text-black dark:text-[#E2E5E9]">Months</p>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {getQuarterlyMonthLabels(period.endDate).map((month) => (
-                <div key={month} className="rounded-lg border border-stroke bg-[var(--bg-subtle)] px-3 py-2.5 text-center text-sm font-medium text-black dark:border-strokedark dark:text-[#E2E5E9]">
-                  {month}
-                </div>
-              ))}
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-black dark:text-[#E2E5E9]">Report Period</p>
+              <div className="flex rounded-lg border border-stroke p-0.5 text-xs font-semibold dark:border-strokedark" role="group" aria-label="Period type">
+                {(['months', 'custom'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    disabled={generating}
+                    aria-pressed={periodMode === mode}
+                    onClick={() => {
+                      setPeriodMode(mode)
+                      if (mode === 'months') selectMonths(fromMonth, toMonth)
+                    }}
+                    className={`rounded-md px-3 py-1 transition-colors ${periodMode === mode ? 'bg-[#1A72D9] text-white' : 'text-body hover:text-black dark:text-bodydark dark:hover:text-white'}`}
+                  >
+                    {mode === 'months' ? 'By month' : 'Custom dates'}
+                  </button>
+                ))}
+              </div>
             </div>
-            <p className="mt-2 text-xs text-body dark:text-bodydark">
-              Data range: {formatDateLabel(period.startDate, period.endDate)}
-            </p>
+            {periodMode === 'months' ? (
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="text-xs text-body dark:text-bodydark">
+                  From
+                  <select value={fromMonth} disabled={generating} onChange={(event) => selectMonths(event.target.value, toMonth)} className={`mt-1 ${fieldClass}`}>
+                    {months.map((month) => <option key={month.value} value={month.value}>{month.label}</option>)}
+                  </select>
+                </label>
+                <label className="text-xs text-body dark:text-bodydark">
+                  To
+                  <select value={toMonth} disabled={generating} onChange={(event) => selectMonths(fromMonth, event.target.value)} className={`mt-1 ${fieldClass}`}>
+                    {months.map((month) => <option key={month.value} value={month.value}>{month.label}</option>)}
+                  </select>
+                </label>
+              </div>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="text-xs text-body dark:text-bodydark">
+                  Start date
+                  <input type="date" value={period.startDate} max={period.endDate} disabled={generating} onChange={(event) => onPeriodChange({ ...period, startDate: event.target.value })} className={`mt-1 ${fieldClass}`} />
+                </label>
+                <label className="text-xs text-body dark:text-bodydark">
+                  End date
+                  <input type="date" value={period.endDate} min={period.startDate} max={new Date().toISOString().slice(0, 10)} disabled={generating} onChange={(event) => onPeriodChange({ ...period, endDate: event.target.value })} className={`mt-1 ${fieldClass}`} />
+                </label>
+              </div>
+            )}
+            {periodError ? (
+              <p className="mt-2 text-xs text-danger" role="alert">{periodError}</p>
+            ) : (
+              <p className="mt-2 text-xs text-body dark:text-bodydark">
+                Data range: {formatDateLabel(period.startDate, period.endDate)}
+                {comparison && <> · Compared with {formatDateLabel(comparison.startDate, comparison.endDate)}</>}
+              </p>
+            )}
           </div>
 
           <div>
@@ -291,7 +354,7 @@ export function QuarterlyReportConfigModal({
           <button
             type="button"
             onClick={onGenerate}
-            disabled={generating || preparingTarget !== null}
+            disabled={generating || preparingTarget !== null || periodError !== null}
             className="flex items-center gap-2 rounded-lg bg-[#1A72D9] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1A72D9]/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}

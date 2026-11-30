@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { QuarterlyReportConfigModal } from './QuarterlyReportConfigModal'
 import { createDefaultReportSections } from '../lib/quarterlyReportConfig'
 
@@ -13,6 +13,7 @@ const baseProps = {
   preparingTarget: null,
   generating: false,
   onTitleChange: () => undefined,
+  onPeriodChange: () => undefined,
   onImageChange: () => undefined,
   onRemoveImage: () => undefined,
   onSectionChange: () => undefined,
@@ -21,15 +22,21 @@ const baseProps = {
 }
 
 describe('QuarterlyReportConfigModal', () => {
-  it('renders the existing report name, exact period, three months, and safe file restrictions', () => {
+  beforeAll(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-30T12:00:00Z')) })
+  afterAll(() => { vi.useRealTimers() })
+
+  it('renders the report name, month range picker, exact period, comparison and safe file restrictions', () => {
     const html = renderToStaticMarkup(<QuarterlyReportConfigModal {...baseProps} />)
 
     expect(html).toContain('Q3 Client Report')
-    expect(html).toContain('August 2026')
-    expect(html).toContain('September 2026')
-    expect(html).toContain('October 2026')
+    expect(html).toContain('By month')
+    expect(html).toContain('Custom dates')
+    expect(html).toContain('<option value="2026-07" selected="">July 2026</option>')
+    expect(html).toContain('<option value="2026-10" selected="">October 2026</option>')
+    expect(html).toContain('<option value="2025-12">December 2025</option>')
     expect(html).toContain('Jul 29, 2026')
     expect(html).toContain('Oct 27, 2026')
+    expect(html).toContain('Compared with Apr 29, 2026 – Jul 28, 2026')
     expect(html).toContain('accept="image/png,image/jpeg,image/webp"')
     expect(html).toContain('up to 10 MB')
   })
@@ -91,6 +98,12 @@ describe('QuarterlyReportConfigModal', () => {
     expect(html).toContain('Nov–Jan')
     expect(html).toContain('aria-label="Broken Links Review text"')
     expect(html).not.toContain('aria-label="Image Optimization text"')
+  })
+
+  it('explains an invalid period and blocks generation', () => {
+    const html = renderToStaticMarkup(<QuarterlyReportConfigModal {...baseProps} period={{ startDate: '2026-10-01', endDate: '2026-09-01' }} />)
+    expect(html).toContain('The start date must be before the end date.')
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*Generate Report/s)
   })
 })
 

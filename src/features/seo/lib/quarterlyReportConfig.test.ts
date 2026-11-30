@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   MAX_GBP_IMAGE_BYTES,
-  getQuarterlyMonthLabels,
+  getSelectableMonths,
+  getMonthRangePeriod,
+  getDefaultReportPeriod,
+  validateReportPeriod,
+  getComparisonPeriod,
   isSupportedGbpImage,
   validateGbpImageFile,
   prepareGbpImageSelection,
@@ -9,20 +13,36 @@ import {
 } from './quarterlyReportConfig'
 
 describe('quarterly report configuration', () => {
-  it('shows the three calendar months ending in the report end month', () => {
-    expect(getQuarterlyMonthLabels('2026-10-27')).toEqual([
-      'August 2026',
-      'September 2026',
-      'October 2026',
-    ])
+  it('offers the last 12 months, oldest first, across a year boundary', () => {
+    const months = getSelectableMonths('2026-01-15')
+    expect(months).toHaveLength(12)
+    expect(months[0]).toEqual({ value: '2025-02', label: 'February 2025' })
+    expect(months[11]).toEqual({ value: '2026-01', label: 'January 2026' })
   })
 
-  it('handles year boundaries without changing the report date range', () => {
-    expect(getQuarterlyMonthLabels('2026-01-15')).toEqual([
-      'November 2025',
-      'December 2025',
-      'January 2026',
-    ])
+  it('builds whole-month periods and never ends in the future', () => {
+    expect(getMonthRangePeriod('2026-02', '2026-02', '2026-11-30')).toEqual({ startDate: '2026-02-01', endDate: '2026-02-28' })
+    expect(getMonthRangePeriod('2025-11', '2026-01', '2026-11-30')).toEqual({ startDate: '2025-11-01', endDate: '2026-01-31' })
+    expect(getMonthRangePeriod('2026-11', '2026-11', '2026-11-20')).toEqual({ startDate: '2026-11-01', endDate: '2026-11-20' })
+  })
+
+  it('defaults to the last three complete months', () => {
+    expect(getDefaultReportPeriod('2026-11-30')).toEqual({ startDate: '2026-08-01', endDate: '2026-10-31' })
+    expect(getDefaultReportPeriod('2026-02-01')).toEqual({ startDate: '2025-11-01', endDate: '2026-01-31' })
+  })
+
+  it('compares against the same-length period immediately before', () => {
+    expect(getComparisonPeriod({ startDate: '2026-08-01', endDate: '2026-10-31' })).toEqual({ startDate: '2026-05-01', endDate: '2026-07-31' })
+    expect(getComparisonPeriod({ startDate: '2026-03-01', endDate: '2026-03-31' })).toEqual({ startDate: '2026-01-29', endDate: '2026-02-28' })
+  })
+
+  it('rejects reversed, future, overlong or incomplete custom periods', () => {
+    const today = '2026-11-30'
+    expect(validateReportPeriod({ startDate: '2026-09-01', endDate: '2026-09-30' }, today)).toBeNull()
+    expect(validateReportPeriod({ startDate: '2026-10-01', endDate: '2026-09-01' }, today)).toContain('before')
+    expect(validateReportPeriod({ startDate: '2026-11-01', endDate: '2026-12-01' }, today)).toContain('future')
+    expect(validateReportPeriod({ startDate: '2025-01-01', endDate: '2026-06-01' }, today)).toContain('12 months')
+    expect(validateReportPeriod({ startDate: '', endDate: '2026-06-01' }, today)).toContain('Choose')
   })
 
   it('accepts only the supported local image formats', () => {
