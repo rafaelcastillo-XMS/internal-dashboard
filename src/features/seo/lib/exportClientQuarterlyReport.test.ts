@@ -113,7 +113,7 @@ describe('client quarterly report PDF', () => {
     expect(vi.mocked(pdf.addImage).mock.calls.filter(call => (call[0] as unknown) === ONE_PIXEL_PNG)).toHaveLength(2)
   })
 
-  it('places seasonal audits in their own Quarterly Focus group after the SEO actions', () => {
+  it('places seasonal audits, then custom sections, in their own groups after the SEO actions', () => {
     class InspectedPdf extends jsPDF {
       constructor() {
         super({ unit: 'mm', format: 'letter' })
@@ -121,14 +121,17 @@ describe('client quarterly report PDF', () => {
       }
     }
     const pdf = buildClientQuarterlyPdf({ data: DATA, clientName: 'Example', sections: [
-      { title: 'Broken Links Review', text: 'BROKEN-TEXT', images: [], seasonal: true },
+      { title: 'Broken Links Review', text: 'BROKEN-TEXT', images: [], group: 'seasonal' },
+      { title: 'Ribbon Cutting Event', text: 'CUSTOM-TEXT', images: [], group: 'custom' },
       { title: 'Google Posts', text: 'POSTS-TEXT', images: [] },
     ] }, InspectedPdf)
     const content = vi.mocked(pdf.text).mock.calls.map(call => call[0]).flat().join(' ')
     expect(content).toContain('03 / SEO ACTIONS')
     expect(content).toContain('04 / QUARTERLY FOCUS')
     expect(content.indexOf('POSTS-TEXT')).toBeLessThan(content.indexOf('BROKEN-TEXT'))
-    expect(content.indexOf('BROKEN-TEXT')).toBeLessThan(content.indexOf('Organic traffic'))
+    expect(content.indexOf('BROKEN-TEXT')).toBeLessThan(content.indexOf('CUSTOM-TEXT'))
+    expect(content.indexOf('CUSTOM-TEXT')).toBeLessThan(content.indexOf('Organic traffic'))
+    expect(content).toContain('05 / ADDITIONAL WORK')
   })
 
   it('calls only a roughly three-month report quarterly', () => {

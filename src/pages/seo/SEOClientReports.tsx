@@ -7,7 +7,9 @@ import { safeDomain } from '@/features/seo/lib/exportQuarterlySeoReport'
 import { buildClientQuarterlyReportBlob } from '@/features/seo/lib/exportClientQuarterlyReport'
 import type { QuarterlyReportData, AhrefsSnapshot } from '@/features/seo/lib/exportClientQuarterlyReport'
 import {
+  createCustomSection,
   createDefaultReportSections,
+  validateCustomSections,
   getDefaultReportPeriod,
   validateReportPeriod,
   MAX_SECTION_IMAGES,
@@ -98,7 +100,16 @@ export function SEOClientReports() {
       : section))
   }
 
-  function updateSection(id: string, change: Partial<Pick<ReportSectionState, 'included' | 'text'>>) {
+  function addCustomSection() {
+    setReportSections(current => [...current, createCustomSection()])
+  }
+
+  function removeCustomSection(id: string) {
+    if (generating || imageBusy.current) return
+    setReportSections(current => current.filter(section => section.id !== id))
+  }
+
+  function updateSection(id: string, change: Partial<Pick<ReportSectionState, 'included' | 'text' | 'title'>>) {
     setReportSections(current => current.map(section => section.id === id ? { ...section, ...change } : section))
   }
 
@@ -136,7 +147,8 @@ export function SEOClientReports() {
   async function handleGenerate() {
     if (!state.selectedClientId || !state.selectedGscSite || !reportPeriod || generating || imageBusy.current) return
     const periodError = validateReportPeriod(reportPeriod)
-    if (periodError) { setError(periodError); return }
+    const sectionError = periodError ?? validateCustomSections(reportSections)
+    if (sectionError) { setError(sectionError); return }
     setGenerating(true)
     setError('')
     try {
@@ -167,7 +179,7 @@ export function SEOClientReports() {
         ahrefsSnapshots,
         clientLogoUrl,
         gbpImageUrls: gbpImages.map(image => image.dataUrl),
-        sections: reportSections.filter(section => section.included).map(section => ({ title: section.title, text: section.text, images: section.images.map(image => image.dataUrl), seasonal: !!section.seasonLabel })),
+        sections: reportSections.filter(section => section.included).map(section => ({ title: section.title, text: section.text, images: section.images.map(image => image.dataUrl), group: section.custom ? 'custom' as const : section.seasonLabel ? 'seasonal' as const : undefined })),
       })
 
       const path = `${state.selectedClientId}/${Date.now()}.pdf`
@@ -294,6 +306,8 @@ export function SEOClientReports() {
           onImageChange={(target, files, replaceId) => { void handleImageChange(target, files, replaceId) }}
           onRemoveImage={removeImage}
           onSectionChange={updateSection}
+          onAddSection={addCustomSection}
+          onRemoveSection={removeCustomSection}
           onClose={closeReportConfig}
           onGenerate={() => { void handleGenerate() }}
         />

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { FileText, ImagePlus, Loader2, Trash2, X } from 'lucide-react'
+import { FileText, ImagePlus, Loader2, Plus, Trash2, X } from 'lucide-react'
 import { formatDateLabel } from '@/features/seo/hooks/useSEODashboardState'
 import {
   getComparisonPeriod,
@@ -7,7 +7,9 @@ import {
   getSelectableMonths,
   validateReportPeriod,
   MAX_GBP_IMAGES,
+  MAX_CUSTOM_SECTIONS,
   MAX_SECTION_IMAGES,
+  validateCustomSections,
   type GbpReportImage,
   type QuarterlyReportPeriod,
   type ReportSectionState,
@@ -29,7 +31,9 @@ interface QuarterlyReportConfigModalProps {
   onPeriodChange: (period: QuarterlyReportPeriod) => void
   onImageChange: (target: string, files: File[], replaceId?: string) => void
   onRemoveImage: (target: string, id: string) => void
-  onSectionChange: (id: string, change: Partial<Pick<ReportSectionState, 'included' | 'text'>>) => void
+  onSectionChange: (id: string, change: Partial<Pick<ReportSectionState, 'included' | 'text' | 'title'>>) => void
+  onAddSection: () => void
+  onRemoveSection: (id: string) => void
   onClose: () => void
   onGenerate: () => void
 }
@@ -127,6 +131,8 @@ export function QuarterlyReportConfigModal({
   onImageChange,
   onRemoveImage,
   onSectionChange,
+  onAddSection,
+  onRemoveSection,
   onClose,
   onGenerate,
 }: QuarterlyReportConfigModalProps) {
@@ -136,6 +142,8 @@ export function QuarterlyReportConfigModal({
   const [fromMonth, setFromMonth] = useState(period.startDate.slice(0, 7))
   const [toMonth, setToMonth] = useState(period.endDate.slice(0, 7))
   const periodError = validateReportPeriod(period)
+  const customError = validateCustomSections(sections)
+  const customSections = sections.filter(section => section.custom)
   const comparison = periodError ? null : getComparisonPeriod(period)
   const selectMonths = (from: string, to: string) => {
     // Keep the range ordered when one end moves past the other.
@@ -156,6 +164,28 @@ export function QuarterlyReportConfigModal({
 
   const renderSection = (section: ReportSectionState) => (
     <div key={section.id} className="rounded-xl border border-stroke p-4 dark:border-strokedark">
+      {section.custom ? (
+        <div className="flex items-center gap-2">
+          <input
+            value={section.title}
+            maxLength={80}
+            disabled={generating}
+            placeholder="Section title, e.g. Ribbon Cutting Event"
+            aria-label="Custom section title"
+            onChange={(event) => onSectionChange(section.id, { title: event.target.value })}
+            className="w-full rounded-lg border border-stroke bg-transparent px-3 py-2 text-sm font-semibold text-black outline-none transition-colors focus:border-[#1A72D9] disabled:opacity-60 dark:border-strokedark dark:text-[#E2E5E9]"
+          />
+          <button
+            type="button"
+            onClick={() => onRemoveSection(section.id)}
+            disabled={imageControlsDisabled}
+            aria-label={`Remove custom section ${section.title || 'without title'}`}
+            className="rounded-lg border border-stroke p-2 text-body transition-colors hover:border-danger/40 hover:text-danger disabled:opacity-50 dark:border-strokedark dark:text-bodydark"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        </div>
+      ) : (
       <label className="flex cursor-pointer items-center gap-3">
         <input
           type="checkbox"
@@ -168,6 +198,7 @@ export function QuarterlyReportConfigModal({
         {section.seasonLabel && <span className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-xs text-body dark:text-bodydark">{section.seasonLabel}</span>}
         {section.images.length > 0 && <span className="ml-auto rounded-full bg-[#1A72D9]/10 px-2 py-0.5 text-xs font-semibold text-[#1A72D9]">{section.images.length}/{MAX_SECTION_IMAGES}</span>}
       </label>
+      )}
       {section.included && (
         <div className="mt-3 space-y-3">
           <textarea
@@ -328,13 +359,27 @@ export function QuarterlyReportConfigModal({
             <p className="text-sm font-semibold text-black dark:text-[#E2E5E9]">SEO Actions</p>
             <p className="mt-0.5 text-xs text-body dark:text-bodydark">Standard pages from the official template. The text is pre-filled; edit it only if this report needs something different. Up to {MAX_SECTION_IMAGES} images each.</p>
             <div className="mt-3 space-y-3">
-              {sections.filter(section => !section.seasonLabel).map(renderSection)}
+              {sections.filter(section => !section.seasonLabel && !section.custom).map(renderSection)}
             </div>
             <p className="mt-5 text-sm font-semibold text-black dark:text-[#E2E5E9]">Quarterly Focus</p>
             <p className="mt-0.5 text-xs text-body dark:text-bodydark">Seasonal audits. They are pre-selected when the report period falls in their season.</p>
             <div className="mt-3 space-y-3">
               {sections.filter(section => section.seasonLabel).map(renderSection)}
             </div>
+            <p className="mt-5 text-sm font-semibold text-black dark:text-[#E2E5E9]">Custom Sections</p>
+            <p className="mt-0.5 text-xs text-body dark:text-bodydark">Extra pages for work this report needs to show. They appear before Analytics.</p>
+            {customSections.length > 0 && <div className="mt-3 space-y-3">{customSections.map(renderSection)}</div>}
+            {customError && <p className="mt-2 text-xs text-danger" role="alert">{customError}</p>}
+            {customSections.length < MAX_CUSTOM_SECTIONS && (
+              <button
+                type="button"
+                onClick={onAddSection}
+                disabled={generating}
+                className="mt-3 flex items-center gap-2 rounded-lg border border-dashed border-[#1A72D9]/50 px-4 py-2 text-sm font-semibold text-[#1A72D9] transition-colors hover:bg-[#1A72D9]/5 disabled:opacity-50"
+              >
+                <Plus className="h-4 w-4" /> Add section
+              </button>
+            )}
           </div>
 
           {reportError && (
@@ -354,7 +399,7 @@ export function QuarterlyReportConfigModal({
           <button
             type="button"
             onClick={onGenerate}
-            disabled={generating || preparingTarget !== null || periodError !== null}
+            disabled={generating || preparingTarget !== null || periodError !== null || customError !== null}
             className="flex items-center gap-2 rounded-lg bg-[#1A72D9] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1A72D9]/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}

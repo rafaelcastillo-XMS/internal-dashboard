@@ -242,6 +242,19 @@ export interface ReportSectionState {
   images: GbpReportImage[]
   /** Set on seasonal audits, e.g. 'Nov–Jan'. */
   seasonLabel?: string
+  /** Added by the user in the modal; title is editable and the section can be deleted. */
+  custom?: boolean
+}
+
+export const MAX_CUSTOM_SECTIONS = 5
+
+export function createCustomSection(): ReportSectionState {
+  return { id: crypto.randomUUID(), title: '', text: '', included: true, images: [], custom: true }
+}
+
+/** Blocks generation while a custom section has no title to print. */
+export function validateCustomSections(sections: ReportSectionState[]) {
+  return sections.some(section => section.custom && !section.title.trim()) ? 'Add a title to every custom section.' : null
 }
 
 export function createDefaultReportSections(period?: QuarterlyReportPeriod): ReportSectionState[] {

@@ -17,6 +17,8 @@ const baseProps = {
   onImageChange: () => undefined,
   onRemoveImage: () => undefined,
   onSectionChange: () => undefined,
+  onAddSection: () => undefined,
+  onRemoveSection: () => undefined,
   onClose: () => undefined,
   onGenerate: () => undefined,
 }
@@ -104,6 +106,19 @@ describe('QuarterlyReportConfigModal', () => {
     const html = renderToStaticMarkup(<QuarterlyReportConfigModal {...baseProps} period={{ startDate: '2026-10-01', endDate: '2026-09-01' }} />)
     expect(html).toContain('The start date must be before the end date.')
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*Generate Report/s)
+  })
+
+  it('edits custom sections by title, keeps them out of the fixed lists and blocks untitled ones', () => {
+    const sections = [...createDefaultReportSections(), { id: 'c1', title: '', text: '', included: true, images: [], custom: true }]
+    const html = renderToStaticMarkup(<QuarterlyReportConfigModal {...baseProps} sections={sections} />)
+    expect(html).toContain('Custom Sections')
+    expect(html).toContain('aria-label="Custom section title"')
+    expect(html).toContain('Add a title to every custom section.')
+    expect(html).toContain('Add section')
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*Generate Report/s)
+    const titled = renderToStaticMarkup(<QuarterlyReportConfigModal {...baseProps} sections={[{ ...sections[sections.length - 1], title: 'Ribbon Cutting' }]} />)
+    expect(titled).not.toContain('Add a title to every custom section.')
+    expect(titled).toContain('aria-label="Remove custom section Ribbon Cutting"')
   })
 })
 

@@ -37,7 +37,7 @@ export interface AhrefsSnapshot {
   referring_domains: number | null
 }
 /** Fixed SEO action page: template text plus the team's screenshots (data URLs). */
-export interface ReportSection { title: string; text: string; images: string[]; seasonal?: boolean }
+export interface ReportSection { title: string; text: string; images: string[]; group?: 'seasonal' | 'custom' }
 interface ClientQuarterlyReportOptions {
   data: QuarterlyReportData
   clientName: string
@@ -135,11 +135,13 @@ export function buildClientQuarterlyPdf(options: ClientQuarterlyReportOptions, P
   const t = data.totals
   const m = REPORT.margin
   cover(layout, options, assets)
-  const seasonalSections = actionSections.filter(section => section.seasonal)
-  const fixedSections = actionSections.filter(section => !section.seasonal)
-  const sectionNames = { overview: 'THE OVERVIEW', local: 'LOCAL PRESENCE', actions: 'SEO ACTIONS', seasonal: 'QUARTERLY FOCUS', analytics: 'ANALYTICS', searchConsole: 'SEARCH CONSOLE', foundations: 'WEBSITE FOUNDATIONS' }
+  const fixedSections = actionSections.filter(section => !section.group)
+  const seasonalSections = actionSections.filter(section => section.group === 'seasonal')
+  const customSections = actionSections.filter(section => section.group === 'custom')
+  const sectionNames = { overview: 'THE OVERVIEW', local: 'LOCAL PRESENCE', actions: 'SEO ACTIONS', seasonal: 'QUARTERLY FOCUS', custom: 'ADDITIONAL WORK', analytics: 'ANALYTICS', searchConsole: 'SEARCH CONSOLE', foundations: 'WEBSITE FOUNDATIONS' }
   if (!fixedSections.length) delete (sectionNames as Partial<typeof sectionNames>).actions
   if (!seasonalSections.length) delete (sectionNames as Partial<typeof sectionNames>).seasonal
+  if (!customSections.length) delete (sectionNames as Partial<typeof sectionNames>).custom
   if (!data.conversions) delete (sectionNames as Partial<typeof sectionNames>).analytics
   const sections = Object.fromEntries(Object.entries(sectionNames).map(([key, name], i) => [key, `${String(i + 1).padStart(2, '0')} / ${name}`])) as Record<keyof typeof sectionNames, string>
 
@@ -151,6 +153,7 @@ export function buildClientQuarterlyPdf(options: ClientQuarterlyReportOptions, P
     ['Local presence', 'Google Business Profile performance and visual evidence'],
     ...(fixedSections.length ? [['SEO actions', fixedSections.map(section => section.title).join(', ')]] : []),
     ...(seasonalSections.length ? [['Quarterly focus', seasonalSections.map(section => section.title).join(', ')]] : []),
+    ...(customSections.length ? [['Additional work', customSections.map(section => section.title).join(', ')]] : []),
     ...(data.conversions ? [['Analytics', 'Valuable visitor actions from organic search']] : []),
     ['Search Console', 'Visibility, organic clicks, search terms, pages, devices and locations'],
     ['Website foundations', 'Backlinks and mobile speed'],
@@ -197,6 +200,7 @@ export function buildClientQuarterlyPdf(options: ClientQuarterlyReportOptions, P
 
   for (const section of fixedSections) sectionPage(layout, section, sections.actions)
   for (const section of seasonalSections) sectionPage(layout, section, sections.seasonal)
+  for (const section of customSections) sectionPage(layout, section, sections.custom)
 
   if (data.conversions) {
     const c = data.conversions
