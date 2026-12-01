@@ -56,6 +56,8 @@ export interface GbpReportImage {
   id: string
   name: string
   dataUrl: string
+  /** Set once the image is uploaded to the `seo-reports` bucket. */
+  path?: string
 }
 
 /** Prepare a selection atomically so a failed file never discards existing previews. */

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { FileText, ImagePlus, Loader2, Plus, Trash2, X } from 'lucide-react'
+import { ChevronDown, FileText, ImagePlus, Loader2, Plus, Save, Trash2, X } from 'lucide-react'
 import { formatDateLabel } from '@/features/seo/hooks/useSEODashboardState'
 import {
   getComparisonPeriod,
@@ -27,6 +27,8 @@ interface QuarterlyReportConfigModalProps {
   reportError: string
   preparingTarget: string | null
   generating: boolean
+  /** True while the draft is being saved (generating is also true then). */
+  savingDraft?: boolean
   onTitleChange: (title: string) => void
   onPeriodChange: (period: QuarterlyReportPeriod) => void
   onImageChange: (target: string, files: File[], replaceId?: string) => void
@@ -36,6 +38,7 @@ interface QuarterlyReportConfigModalProps {
   onRemoveSection: (id: string) => void
   onClose: () => void
   onGenerate: () => void
+  onSaveDraft: () => void
 }
 
 interface ImagePickerProps {
@@ -126,6 +129,7 @@ export function QuarterlyReportConfigModal({
   reportError,
   preparingTarget,
   generating,
+  savingDraft = false,
   onTitleChange,
   onPeriodChange,
   onImageChange,
@@ -135,10 +139,16 @@ export function QuarterlyReportConfigModal({
   onRemoveSection,
   onClose,
   onGenerate,
+  onSaveDraft,
 }: QuarterlyReportConfigModalProps) {
   const imageControlsDisabled = generating || preparingTarget !== null
   const months = getSelectableMonths()
-  const [periodMode, setPeriodMode] = useState<'months' | 'custom'>('months')
+  const [periodMode, setPeriodMode] = useState<'months' | 'custom'>(() => {
+    // A saved draft may use custom dates; reopen it in the mode it was built with.
+    const monthly = getMonthRangePeriod(period.startDate.slice(0, 7), period.endDate.slice(0, 7))
+    return monthly.startDate === period.startDate && monthly.endDate === period.endDate ? 'months' : 'custom'
+  })
+  const [actionsOpen, setActionsOpen] = useState(false)
   const [fromMonth, setFromMonth] = useState(period.startDate.slice(0, 7))
   const [toMonth, setToMonth] = useState(period.endDate.slice(0, 7))
   const periodError = validateReportPeriod(period)
@@ -246,7 +256,7 @@ export function QuarterlyReportConfigModal({
             <h2 id="quarterly-report-config-title" className="text-lg font-semibold text-black dark:text-[#E2E5E9]">
               Configure Quarterly Report
             </h2>
-            <p className="mt-0.5 text-xs text-body dark:text-bodydark">Review the details before generating the report.</p>
+            <p className="mt-0.5 text-xs text-body dark:text-bodydark">Save a draft to continue later, or generate the PDF from the arrow menu.</p>
           </div>
           <button
             type="button"
@@ -396,15 +406,40 @@ export function QuarterlyReportConfigModal({
           >
             Cancel
           </button>
-          <button
-            type="button"
-            onClick={onGenerate}
-            disabled={generating || preparingTarget !== null || periodError !== null || customError !== null}
-            className="flex items-center gap-2 rounded-lg bg-[#1A72D9] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1A72D9]/90 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
-            {generating ? 'Generating report…' : 'Generate Report'}
-          </button>
+          <div className="relative flex">
+            <button
+              type="button"
+              onClick={onSaveDraft}
+              disabled={generating || preparingTarget !== null || periodError !== null}
+              className="flex items-center gap-2 rounded-l-lg bg-[#1A72D9] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1A72D9]/90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              {generating ? (savingDraft ? 'Saving draft…' : 'Generating report…') : 'Save as draft'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActionsOpen(open => !open)}
+              disabled={generating || preparingTarget !== null}
+              aria-label="More save options"
+              aria-expanded={actionsOpen}
+              className="rounded-r-lg border-l border-white/30 bg-[#1A72D9] px-2 py-2 text-white transition-colors hover:bg-[#1A72D9]/90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <ChevronDown className="h-4 w-4" />
+            </button>
+            {actionsOpen && (
+              <div className="absolute bottom-full right-0 mb-2 w-48 overflow-hidden rounded-lg border border-stroke bg-white shadow-lg dark:border-strokedark dark:bg-boxdark">
+                <button
+                  type="button"
+                  onClick={() => { setActionsOpen(false); onGenerate() }}
+                  disabled={periodError !== null || customError !== null}
+                  className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold text-black transition-colors hover:bg-[var(--bg-subtle)] disabled:cursor-not-allowed disabled:opacity-50 dark:text-[#E2E5E9]"
+                >
+                  <FileText className="h-4 w-4" />
+                  Generate report
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { Download, Trash2, FileText } from 'lucide-react'
+import { Archive, ArchiveRestore, Download, FileText, Loader2, Pencil, Trash2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
+import { useDashboardAccess } from '@/context/useDashboardAccess'
+import { fromSavedConfig, reportPaths, toSavedConfig, type SavedReportConfig } from '@/features/seo/lib/reportDrafts'
 import { useSEODashboardState, formatDateLabel } from '@/features/seo/hooks/useSEODashboardState'
 import { QuarterlyReportConfigModal, GBP_IMAGE_TARGET } from '@/features/seo/components/QuarterlyReportConfigModal'
 import { safeDomain } from '@/features/seo/lib/exportQuarterlySeoReport'
@@ -26,17 +28,35 @@ interface ReportRow {
   title: string
   start_date: string | null
   end_date: string | null
-  storage_path: string
+  storage_path: string | null
+  status: 'draft' | 'generated'
+  config: SavedReportConfig | null
+  archived_at: string | null
   created_at: string
+  updated_at: string
 }
 
 const BUCKET = 'seo-reports'
 
+function readAsDataUrl(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(new Error('A saved image could not be read.'))
+    reader.readAsDataURL(blob)
+  })
+}
+
 export function SEOClientReports() {
   const state = useSEODashboardState()
+  const { isSuperadmin } = useDashboardAccess()
   const [reports, setReports] = useState<ReportRow[]>([])
   const [loadingList, setLoadingList] = useState(false)
   const [generating, setGenerating] = useState(false)
+  const [savingDraft, setSavingDraft] = useState(false)
+  const [editingRow, setEditingRow] = useState<ReportRow | null>(null)
+  const [openingId, setOpeningId] = useState<number | null>(null)
+  const [showArchived, setShowArchived] = useState(false)
   const [title, setTitle] = useState('')
   const [error, setError] = useState('')
   const [configOpen, setConfigOpen] = useState(false)
@@ -53,10 +73,10 @@ export function SEOClientReports() {
     setLoadingList(true)
     const { data } = await supabase
       .from('seo_client_reports')
-      .select('id, title, start_date, end_date, storage_path, created_at')
+      .select('id, title, start_date, end_date, storage_path, status, config, archived_at, created_at, updated_at')
       .eq('client_id', state.selectedClientId)
-      .order('created_at', { ascending: false })
-    setReports(data ?? [])
+      .order('updated_at', { ascending: false })
+    setReports((data ?? []) as ReportRow[])
     setLoadingList(false)
   }, [state.selectedClientId])
 
@@ -64,6 +84,8 @@ export function SEOClientReports() {
 
   function openReportConfig() {
     const period = getDefaultReportPeriod()
+    setEditingRow(null)
+    setTitle('')
     setReportPeriod(period)
     setReportSections(createDefaultReportSections(period))
     setError('')
@@ -71,9 +93,40 @@ export function SEOClientReports() {
     setConfigOpen(true)
   }
 
+  async function openEditReport(row: ReportRow) {
+    if (openingId !== null) return
+    setOpeningId(row.id)
+    setError('')
+    try {
+      const fallback = getDefaultReportPeriod()
+      const inputs = await fromSavedConfig(
+        row.config,
+        row.start_date && row.end_date ? { startDate: row.start_date, endDate: row.end_date } : fallback,
+        async (path) => {
+          const { data, error: downloadError } = await supabase.storage.from(BUCKET).download(path)
+          if (downloadError || !data) throw new Error('A saved image could not be loaded.')
+          return readAsDataUrl(data)
+        },
+      )
+      resetReportInputs()
+      setReportPeriod(inputs.period)
+      setGbpImages(inputs.gbpImages)
+      setReportSections(inputs.sections)
+      setTitle(row.title)
+      setEditingRow(row)
+      setConfigOpen(true)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not open the report')
+    } finally {
+      setOpeningId(null)
+    }
+  }
+
   function closeReportConfig() {
     if (generating) return
     setConfigOpen(false)
+    setEditingRow(null)
+    setTitle('')
     resetReportInputs()
   }
 
@@ -144,101 +197,166 @@ export function SEOClientReports() {
     }
   }
 
-  async function handleGenerate() {
-    if (!state.selectedClientId || !state.selectedGscSite || !reportPeriod || generating || imageBusy.current) return
+  async function buildReportPdf(site: string, { startDate, endDate }: QuarterlyReportPeriod) {
+    const domain = safeDomain(site)
+
+    const reportParams = new URLSearchParams({ site, ga4: state.selectedGa4Id, startDate, endDate })
+    const reportRes = await fetch(`/api/seo/quarterly-report?${reportParams}`)
+    const reportJson = await reportRes.json()
+    if (!reportRes.ok || reportJson.error) throw new Error(reportJson.error ?? 'Could not generate the report')
+    const data = reportJson as QuarterlyReportData
+
+    const [snapshotsRes, psiRes, profileRes] = await Promise.allSettled([
+      supabase.from('seo_ahrefs_snapshots').select('snapshot_date, domain_rating, organic_traffic, organic_keywords, backlinks, referring_domains')
+        .eq('client', state.clientName).order('snapshot_date', { ascending: false }).limit(2),
+      fetch(`/api/seo/pagespeed?url=${encodeURIComponent(`https://${domain}`)}`).then((r) => r.ok ? r.json() : null),
+      supabase.from('client_profiles').select('logo_url').eq('client_id', state.selectedClientId).maybeSingle(),
+    ])
+
+    const ahrefsSnapshots = snapshotsRes.status === 'fulfilled' ? (snapshotsRes.value.data as AhrefsSnapshot[] | null) ?? [] : []
+    const psiScore = psiRes.status === 'fulfilled' && psiRes.value ? psiRes.value.score ?? null : null
+    const clientLogoUrl = profileRes.status === 'fulfilled' ? profileRes.value.data?.logo_url ?? '' : ''
+
+    return buildClientQuarterlyReportBlob({
+      data,
+      clientName: state.clientName || domain,
+      psiScore,
+      ahrefsSnapshots,
+      clientLogoUrl,
+      gbpImageUrls: gbpImages.map(image => image.dataUrl),
+      sections: reportSections.filter(section => section.included).map(section => ({ title: section.title, text: section.text, images: section.images.map(image => image.dataUrl), group: section.custom ? 'custom' as const : section.seasonLabel ? 'seasonal' as const : undefined })),
+    })
+  }
+
+  /** Upload screenshots that are not in storage yet; new paths are pushed to `uploaded` for rollback. */
+  async function uploadImages(clientId: string, images: GbpReportImage[], uploaded: string[]) {
+    const result: GbpReportImage[] = []
+    for (const image of images) {
+      if (image.path) { result.push(image); continue }
+      const blob = await (await fetch(image.dataUrl)).blob()
+      const path = `${clientId}/images/${crypto.randomUUID()}.${blob.type === 'image/png' ? 'png' : 'jpg'}`
+      const { error: uploadError } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: blob.type })
+      if (uploadError) throw uploadError
+      uploaded.push(path)
+      result.push({ ...image, path })
+    }
+    return result
+  }
+
+  async function saveReport(status: ReportRow['status']) {
+    const clientId = state.selectedClientId
+    if (!clientId || !reportPeriod || generating || imageBusy.current) return
+    if (status === 'generated' && !state.selectedGscSite) return
     const periodError = validateReportPeriod(reportPeriod)
-    const sectionError = periodError ?? validateCustomSections(reportSections)
+    const sectionError = periodError ?? (status === 'generated' ? validateCustomSections(reportSections) : null)
     if (sectionError) { setError(sectionError); return }
     setGenerating(true)
+    setSavingDraft(status === 'draft')
     setError('')
+    const uploaded: string[] = []
     try {
-      const { startDate, endDate } = reportPeriod
-      const domain = safeDomain(state.selectedGscSite)
+      let storagePath = editingRow?.storage_path ?? null
+      if (status === 'generated') {
+        const blob = await buildReportPdf(state.selectedGscSite, reportPeriod)
+        storagePath = `${clientId}/${Date.now()}.pdf`
+        const { error: uploadError } = await supabase.storage.from(BUCKET).upload(storagePath, blob, { contentType: 'application/pdf' })
+        if (uploadError) throw uploadError
+        uploaded.push(storagePath)
+      }
 
-      const reportParams = new URLSearchParams({ site: state.selectedGscSite, ga4: state.selectedGa4Id, startDate, endDate })
-      const reportRes = await fetch(`/api/seo/quarterly-report?${reportParams}`)
-      const reportJson = await reportRes.json()
-      if (!reportRes.ok || reportJson.error) throw new Error(reportJson.error ?? 'Could not generate the report')
-      const data = reportJson as QuarterlyReportData
+      const gbp = await uploadImages(clientId, gbpImages, uploaded)
+      const sections: ReportSectionState[] = []
+      for (const section of reportSections) sections.push({ ...section, images: await uploadImages(clientId, section.images, uploaded) })
+      const config = toSavedConfig({ period: reportPeriod, gbpImages: gbp, sections })
 
-      const [snapshotsRes, psiRes, profileRes] = await Promise.allSettled([
-        supabase.from('seo_ahrefs_snapshots').select('snapshot_date, domain_rating, organic_traffic, organic_keywords, backlinks, referring_domains')
-          .eq('client', state.clientName).order('snapshot_date', { ascending: false }).limit(2),
-        fetch(`/api/seo/pagespeed?url=${encodeURIComponent(`https://${domain}`)}`).then((r) => r.ok ? r.json() : null),
-        supabase.from('client_profiles').select('logo_url').eq('client_id', state.selectedClientId).maybeSingle(),
-      ])
-
-      const ahrefsSnapshots = snapshotsRes.status === 'fulfilled' ? (snapshotsRes.value.data as AhrefsSnapshot[] | null) ?? [] : []
-      const psiScore = psiRes.status === 'fulfilled' && psiRes.value ? psiRes.value.score ?? null : null
-      const clientLogoUrl = profileRes.status === 'fulfilled' ? profileRes.value.data?.logo_url ?? '' : ''
-
-      const blob = await buildClientQuarterlyReportBlob({
-        data,
-        clientName: state.clientName || domain,
-        psiScore,
-        ahrefsSnapshots,
-        clientLogoUrl,
-        gbpImageUrls: gbpImages.map(image => image.dataUrl),
-        sections: reportSections.filter(section => section.included).map(section => ({ title: section.title, text: section.text, images: section.images.map(image => image.dataUrl), group: section.custom ? 'custom' as const : section.seasonLabel ? 'seasonal' as const : undefined })),
-      })
-
-      const path = `${state.selectedClientId}/${Date.now()}.pdf`
-      const { error: uploadError } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: 'application/pdf' })
-      if (uploadError) throw uploadError
-
-      const { error: insertError } = await supabase.from('seo_client_reports').insert({
-        client_id: state.selectedClientId,
+      const row = {
+        client_id: clientId,
         client_name: state.clientName,
         title: title.trim(),
-        start_date: startDate,
-        end_date: endDate,
-        storage_path: path,
-      })
-      if (insertError) {
-        await supabase.storage.from(BUCKET).remove([path])
-        throw insertError
+        start_date: reportPeriod.startDate,
+        end_date: reportPeriod.endDate,
+        storage_path: storagePath,
+        status,
+        config,
+        updated_at: new Date().toISOString(),
+      }
+      const { error: saveError } = editingRow
+        ? await supabase.from('seo_client_reports').update(row).eq('id', editingRow.id)
+        : await supabase.from('seo_client_reports').insert(row)
+      if (saveError) throw new Error(saveError.message)
+
+      if (editingRow) {
+        // The previous PDF and removed screenshots are no longer referenced.
+        const keep = new Set(reportPaths(storagePath, config))
+        const stale = reportPaths(editingRow.storage_path, editingRow.config).filter(path => !keep.has(path))
+        if (stale.length) await supabase.storage.from(BUCKET).remove(stale)
       }
 
       setTitle('')
+      setEditingRow(null)
       resetReportInputs()
       setConfigOpen(false)
       await loadReports()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not generate the report')
+      if (uploaded.length) await supabase.storage.from(BUCKET).remove(uploaded)
+      setError(err instanceof Error ? err.message : 'Could not save the report')
     } finally {
       setGenerating(false)
+      setSavingDraft(false)
     }
   }
 
   async function handleDownload(row: ReportRow) {
+    if (!row.storage_path) return
     const { data } = supabase.storage.from(BUCKET).getPublicUrl(row.storage_path)
     if (data?.publicUrl) window.open(data.publicUrl, '_blank', 'noopener,noreferrer')
   }
 
-  async function handleDelete(row: ReportRow) {
-    if (!window.confirm('Delete this report? This action cannot be undone.')) return
-    await supabase.storage.from(BUCKET).remove([row.storage_path])
-    await supabase.from('seo_client_reports').delete().eq('id', row.id)
-    setReports((current) => current.filter((r) => r.id !== row.id))
+  async function setArchived(row: ReportRow, archived: boolean) {
+    const archived_at = archived ? new Date().toISOString() : null
+    const { error: archiveError } = await supabase.from('seo_client_reports').update({ archived_at }).eq('id', row.id)
+    if (archiveError) { setError(archiveError.message); return }
+    setReports(current => current.map(r => r.id === row.id ? { ...r, archived_at } : r))
   }
+
+  async function handleDelete(row: ReportRow) {
+    if (!isSuperadmin) return
+    const confirmation = state.clientName || 'DELETE'
+    const typed = window.prompt(`This permanently deletes "${row.title || 'Untitled report'}", its PDF and screenshots.\n\nType ${confirmation} to confirm.`)
+    if (typed === null) return
+    if (typed.trim() !== confirmation) { setError('The confirmation text did not match. Nothing was deleted.'); return }
+    // RLS lets only the superadmin delete; an empty result means the row was not removed.
+    const { data, error: deleteError } = await supabase.from('seo_client_reports').delete().eq('id', row.id).select('id')
+    if (deleteError || !data?.length) { setError(deleteError?.message ?? 'Only the super admin can delete reports.'); return }
+    const paths = reportPaths(row.storage_path, row.config)
+    if (paths.length) await supabase.storage.from(BUCKET).remove(paths)
+    setReports(current => current.filter(r => r.id !== row.id))
+  }
+
+  const archivedCount = reports.filter(row => row.archived_at).length
+  const visibleReports = reports.filter(row => showArchived ? row.archived_at : !row.archived_at)
 
   return (
     <div className="mx-auto max-w-screen-2xl">
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-black dark:text-[#E2E5E9]">Reports</h1>
         <p className="mt-1 text-sm text-body dark:text-bodydark">
-          {state.clientName ? `History of quarterly reports generated for ${state.clientName}.` : 'Select a client to view their report history.'}
+          {state.clientName ? `Drafts and generated reports for ${state.clientName}.` : 'Select a client to view their report history.'}
         </p>
       </div>
 
-      <div className="mb-6 flex justify-end rounded-xl border border-stroke bg-white px-5 py-4 dark:border-strokedark dark:bg-boxdark">
+      <div className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-stroke bg-white px-5 py-4 dark:border-strokedark dark:bg-boxdark">
+        <label className="flex items-center gap-2 text-sm text-body dark:text-bodydark">
+          <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
+          Show archived ({archivedCount})
+        </label>
         <button
           onClick={openReportConfig}
           disabled={!state.selectedClientId || !state.selectedGscSite}
           className="flex items-center gap-2 rounded-lg bg-[#1A72D9] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1A72D9]/90 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <FileText className="h-4 w-4" />
-          Generate Report
+          New Report
         </button>
       </div>
 
@@ -251,39 +369,65 @@ export function SEOClientReports() {
           <thead>
             <tr className="border-b border-stroke bg-[var(--bg-subtle)] dark:border-strokedark">
               <th className="px-6 py-3 font-semibold text-body dark:text-bodydark">Title</th>
+              <th className="px-6 py-3 font-semibold text-body dark:text-bodydark">Status</th>
               <th className="px-6 py-3 font-semibold text-body dark:text-bodydark">Period Covered</th>
-              <th className="px-6 py-3 font-semibold text-body dark:text-bodydark">Generated On</th>
+              <th className="px-6 py-3 font-semibold text-body dark:text-bodydark">Last Updated</th>
               <th className="px-6 py-3 font-semibold text-body dark:text-bodydark">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-stroke dark:divide-strokedark">
-            {reports.map((row) => (
+            {visibleReports.map((row) => (
               <tr key={row.id}>
                 <td className="px-6 py-4 text-black dark:text-[#E2E5E9]">
                   {row.title || 'Untitled report'}
+                </td>
+                <td className="px-6 py-4">
+                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${row.status === 'draft' ? 'bg-warning/10 text-warning' : 'bg-success/10 text-success'}`}>
+                    {row.status === 'draft' ? 'Draft' : 'Generated'}
+                  </span>
                 </td>
                 <td className="px-6 py-4 text-body dark:text-bodydark">
                   {row.start_date && row.end_date ? formatDateLabel(row.start_date, row.end_date) : '—'}
                 </td>
                 <td className="px-6 py-4 text-body dark:text-bodydark">
-                  {new Date(row.created_at).toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}
+                  {new Date(row.updated_at).toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}
                 </td>
                 <td className="px-6 py-4">
                   <div className="flex items-center gap-3">
-                    <button onClick={() => handleDownload(row)} className="flex items-center gap-1.5 text-xs font-semibold text-[#1A72D9] hover:underline">
-                      <Download className="h-3.5 w-3.5" /> Download
-                    </button>
-                    <button onClick={() => handleDelete(row)} className="flex items-center gap-1.5 text-xs font-semibold text-danger hover:underline">
-                      <Trash2 className="h-3.5 w-3.5" /> Delete
-                    </button>
+                    {row.storage_path && (
+                      <button onClick={() => handleDownload(row)} className="flex items-center gap-1.5 text-xs font-semibold text-[#1A72D9] hover:underline">
+                        <Download className="h-3.5 w-3.5" /> Download
+                      </button>
+                    )}
+                    {row.archived_at ? (
+                      <>
+                        <button onClick={() => { void setArchived(row, false) }} className="flex items-center gap-1.5 text-xs font-semibold text-[#1A72D9] hover:underline">
+                          <ArchiveRestore className="h-3.5 w-3.5" /> Restore
+                        </button>
+                        {isSuperadmin && (
+                          <button onClick={() => { void handleDelete(row) }} className="flex items-center gap-1.5 text-xs font-semibold text-danger hover:underline">
+                            <Trash2 className="h-3.5 w-3.5" /> Delete
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <button onClick={() => { void openEditReport(row) }} disabled={openingId !== null} className="flex items-center gap-1.5 text-xs font-semibold text-[#1A72D9] hover:underline disabled:opacity-50">
+                          {openingId === row.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Pencil className="h-3.5 w-3.5" />} Edit
+                        </button>
+                        <button onClick={() => { void setArchived(row, true) }} className="flex items-center gap-1.5 text-xs font-semibold text-body hover:underline dark:text-bodydark">
+                          <Archive className="h-3.5 w-3.5" /> Archive
+                        </button>
+                      </>
+                    )}
                   </div>
                 </td>
               </tr>
             ))}
-            {reports.length === 0 && (
+            {visibleReports.length === 0 && (
               <tr>
-                <td colSpan={4} className="px-6 py-10 text-center text-body dark:text-bodydark">
-                  {loadingList ? 'Loading…' : state.selectedClientId ? 'No reports have been generated for this client yet.' : 'Select a client in the sidebar.'}
+                <td colSpan={5} className="px-6 py-10 text-center text-body dark:text-bodydark">
+                  {loadingList ? 'Loading…' : state.selectedClientId ? (showArchived ? 'No archived reports for this client.' : 'No reports have been saved for this client yet.') : 'Select a client in the sidebar.'}
                 </td>
               </tr>
             )}
@@ -301,6 +445,7 @@ export function SEOClientReports() {
           reportError={error}
           preparingTarget={preparingTarget}
           generating={generating}
+          savingDraft={savingDraft}
           onTitleChange={setTitle}
           onPeriodChange={changePeriod}
           onImageChange={(target, files, replaceId) => { void handleImageChange(target, files, replaceId) }}
@@ -309,7 +454,8 @@ export function SEOClientReports() {
           onAddSection={addCustomSection}
           onRemoveSection={removeCustomSection}
           onClose={closeReportConfig}
-          onGenerate={() => { void handleGenerate() }}
+          onGenerate={() => { void saveReport('generated') }}
+          onSaveDraft={() => { void saveReport('draft') }}
         />
       )}
     </div>

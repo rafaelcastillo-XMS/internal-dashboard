@@ -4,7 +4,7 @@ import { QuarterlyReportConfigModal } from './QuarterlyReportConfigModal'
 import { createDefaultReportSections } from '../lib/quarterlyReportConfig'
 
 const baseProps = {
-  period: { startDate: '2026-07-29', endDate: '2026-10-27' },
+  period: { startDate: '2026-07-01', endDate: '2026-10-31' },
   title: 'Q3 Client Report',
   images: [],
   sections: [],
@@ -21,6 +21,7 @@ const baseProps = {
   onRemoveSection: () => undefined,
   onClose: () => undefined,
   onGenerate: () => undefined,
+  onSaveDraft: () => undefined,
 }
 
 describe('QuarterlyReportConfigModal', () => {
@@ -36,9 +37,9 @@ describe('QuarterlyReportConfigModal', () => {
     expect(html).toContain('<option value="2026-07" selected="">July 2026</option>')
     expect(html).toContain('<option value="2026-10" selected="">October 2026</option>')
     expect(html).toContain('<option value="2025-12">December 2025</option>')
-    expect(html).toContain('Jul 29, 2026')
-    expect(html).toContain('Oct 27, 2026')
-    expect(html).toContain('Compared with Apr 29, 2026 – Jul 28, 2026')
+    expect(html).toContain('Jul 1, 2026')
+    expect(html).toContain('Oct 31, 2026')
+    expect(html).toContain('Compared with Feb 28, 2026 – Jun 30, 2026')
     expect(html).toContain('accept="image/png,image/jpeg,image/webp"')
     expect(html).toContain('up to 10 MB')
   })
@@ -102,10 +103,16 @@ describe('QuarterlyReportConfigModal', () => {
     expect(html).not.toContain('aria-label="Image Optimization text"')
   })
 
-  it('explains an invalid period and blocks generation', () => {
+  it('explains an invalid period and blocks saving', () => {
     const html = renderToStaticMarkup(<QuarterlyReportConfigModal {...baseProps} period={{ startDate: '2026-10-01', endDate: '2026-09-01' }} />)
     expect(html).toContain('The start date must be before the end date.')
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*Generate Report/s)
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*Save as draft/s)
+  })
+
+  it('reopens a draft saved with custom dates in custom mode', () => {
+    const html = renderToStaticMarkup(<QuarterlyReportConfigModal {...baseProps} period={{ startDate: '2026-07-29', endDate: '2026-10-27' }} />)
+    expect(html).toContain('type="date"')
+    expect(html).toContain('value="2026-07-29"')
   })
 
   it('edits custom sections by title, keeps them out of the fixed lists and blocks untitled ones', () => {
@@ -115,7 +122,8 @@ describe('QuarterlyReportConfigModal', () => {
     expect(html).toContain('aria-label="Custom section title"')
     expect(html).toContain('Add a title to every custom section.')
     expect(html).toContain('Add section')
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*Generate Report/s)
+    // Untitled sections only block generation; the draft can still be saved.
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>.*Save as draft/s)
     const titled = renderToStaticMarkup(<QuarterlyReportConfigModal {...baseProps} sections={[{ ...sections[sections.length - 1], title: 'Ribbon Cutting' }]} />)
     expect(titled).not.toContain('Add a title to every custom section.')
     expect(titled).toContain('aria-label="Remove custom section Ribbon Cutting"')

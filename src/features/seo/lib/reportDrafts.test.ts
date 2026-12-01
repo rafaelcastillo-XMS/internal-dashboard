@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest'
+import { fromSavedConfig, reportPaths, toSavedConfig } from './reportDrafts'
+import { createCustomSection } from './quarterlyReportConfig'
+
+const period = { startDate: '2026-08-01', endDate: '2026-10-31' }
+
+describe('report drafts', () => {
+  it('round-trips inputs without storing image data and lists every referenced file', async () => {
+    const section = { ...createCustomSection(), title: 'Ribbon Cutting', images: [{ id: 's1', name: 'a.jpg', dataUrl: 'data:a', path: 'c/images/a.jpg' }] }
+    const config = toSavedConfig({ period, gbpImages: [{ id: 'g1', name: 'g.png', dataUrl: 'data:g', path: 'c/images/g.png' }], sections: [section] })
+
+    expect(JSON.stringify(config)).not.toContain('data:')
+    expect(reportPaths('c/1.pdf', config)).toEqual(['c/1.pdf', 'c/images/g.png', 'c/images/a.jpg'])
+
+    const inputs = await fromSavedConfig(config, period, async path => `loaded:${path}`)
+    expect(inputs.gbpImages[0].dataUrl).toBe('loaded:c/images/g.png')
+    expect(inputs.sections[0]).toMatchObject({ title: 'Ribbon Cutting', custom: true, images: [{ id: 's1', dataUrl: 'loaded:c/images/a.jpg' }] })
+  })
+
+  it('refuses to save images that were not uploaded', () => {
+    expect(() => toSavedConfig({ period, gbpImages: [{ id: 'g1', name: 'g.png', dataUrl: 'data:g' }], sections: [] })).toThrow('g.png')
+  })
+
+  it('opens legacy reports with their dates and default sections', async () => {
+    const inputs = await fromSavedConfig(null, period, async () => '')
+    expect(inputs.period).toEqual(period)
+    expect(inputs.sections.length).toBeGreaterThan(0)
+    expect(reportPaths(null, null)).toEqual([])
+  })
+})
