@@ -37,16 +37,16 @@ export async function captureTableAsImage(opts: {
   document.body.appendChild(host)
 
   const headerCells = headers
-    .map((h) => `<th style="text-align:left;padding:10px 14px;background:#eff6ff;color:#1A72D9;font-weight:700;text-transform:uppercase;font-size:13px;letter-spacing:0.04em;border-bottom:1px solid #dbeafe;white-space:nowrap;">${escapeHtml(h)}</th>`)
+    .map((h) => `<th style="text-align:left;padding:14px 18px;background:#eff6ff;color:#1A72D9;font-weight:700;text-transform:uppercase;font-size:16px;letter-spacing:0.04em;border-bottom:1px solid #dbeafe;white-space:nowrap;">${escapeHtml(h)}</th>`)
     .join('')
 
   const bodyRows = rows.length > 0
-    ? rows.map((row, i) => `<tr style="background:${rowBackgrounds?.[i] ?? (i % 2 ? '#f9fafb' : '#ffffff')};">${row.map((cell) => `<td style="padding:10px 14px;border-bottom:1px solid #e5e7eb;color:#111827;font-size:15px;white-space:nowrap;">${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')
-    : `<tr><td colspan="${headers.length}" style="padding:20px;text-align:center;color:#9ca3af;font-size:15px;">No data for this period.</td></tr>`
+    ? rows.map((row, i) => `<tr style="background:${rowBackgrounds?.[i] ?? (i % 2 ? '#f9fafb' : '#ffffff')};">${row.map((cell) => `<td style="padding:14px 18px;border-bottom:1px solid #e5e7eb;color:#111827;font-size:19px;white-space:nowrap;">${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')
+    : `<tr><td colspan="${headers.length}" style="padding:20px;text-align:center;color:#9ca3af;font-size:19px;">No data for this period.</td></tr>`
 
   host.innerHTML = `
-    <div style="display:inline-block;font-family:Inter,system-ui,-apple-system,sans-serif;padding:18px;border:1px solid #e5e7eb;border-radius:8px;">
-      <h3 style="margin:0 0 12px;font-size:20px;font-weight:700;color:#0f172a;">${escapeHtml(title)}</h3>
+    <div style="display:inline-block;font-family:Inter,system-ui,-apple-system,sans-serif;padding:22px;border:1px solid #e5e7eb;border-radius:8px;">
+      <h3 style="margin:0 0 14px;font-size:26px;font-weight:700;color:#0f172a;">${escapeHtml(title)}</h3>
       <table style="border-collapse:collapse;"><thead><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table>
     </div>
   `

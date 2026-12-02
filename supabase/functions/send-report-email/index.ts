@@ -12,7 +12,7 @@ interface TableImage {
   height: number
 }
 
-const MAX_IMAGE_WIDTH = 640
+const MAX_IMAGE_WIDTH = 1000
 const BODY_FONT_PX = 18
 const TITLE_FONT_PX = BODY_FONT_PX * 2.5
 
@@ -101,7 +101,7 @@ serve(async (req) => {
     if (!appPassword) throw new Error("EVA_GMAIL_APP_PASSWORD is not configured")
 
     const html = collapseHtmlWhitespace(`
-      <div style="font-family:Inter,system-ui,-apple-system,sans-serif;max-width:760px;margin:0 auto;">
+      <div style="font-family:Inter,system-ui,-apple-system,sans-serif;max-width:1040px;margin:0 auto;">
         ${title ? titleToHtml(title) : ""}
         ${bodyTextToHtml(bodyText)}
         ${imagesToHtml(images)}
