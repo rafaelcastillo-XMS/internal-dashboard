@@ -1,3 +1,4 @@
+import { reviewInitialAnalyses } from './server/initialAnalysisReview.js'
 import express from "express"
 import { fileURLToPath } from "url"
 import path from "path"
@@ -233,6 +234,14 @@ app.post("/api/ai/sem-insights", async (req, res) => {
 })
 
 // ─── POST /api/ai/seo-insights ───────────────────────────────────────────────
+app.post('/api/ai/initial-analysis-review', async (req, res) => {
+  try {
+    res.json(await reviewInitialAnalyses(req.body, req.headers.authorization, SUPABASE_URL, SUPABASE_ANON_KEY))
+  } catch (error) {
+    res.status(error.statusCode ?? 502).json({ error: error.statusCode ? error.message : 'Unable to analyze evidence.' })
+  }
+})
+
 app.post("/api/ai/seo-insights", async (req, res) => {
   try {
     res.json(await getSeoInsights(req.body ?? {}))

@@ -24,6 +24,7 @@ import { supabase } from '../../lib/supabase'
 import { GBPReport } from '../../features/seo/components/GBPReport'
 import type { GBPReportHandle } from '../../features/seo/components/GBPReport'
 import { InitialAnalysis } from '../../features/seo/components/InitialAnalysis'
+import { InitialComparison } from '../../features/seo/components/InitialComparison'
 import { Comparative } from '../../features/seo/components/Comparative'
 import { useSEODashboardState } from '../../features/seo/hooks/useSEODashboardState'
 import { DashboardControls } from '../../features/seo/components/DashboardControls'
@@ -507,17 +508,7 @@ export function SEOOnPageAudit({ view }: SEOOnPageAuditProps = {}) {
             description="Compare Initial Analysis results across different review periods."
             icon={<GitCompareArrows className="h-4 w-4" />}
           />
-          <section className="flex min-h-[320px] items-center justify-center rounded-2xl border border-dashed border-stroke bg-white px-6 text-center dark:border-strokedark dark:bg-boxdark">
-            <div className="max-w-md">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-[#1A72D9]/10 text-[#1A72D9]">
-                <GitCompareArrows className="h-6 w-6" />
-              </div>
-              <h2 className="mt-4 text-lg font-bold text-black dark:text-[#E2E5E9]">No comparisons yet</h2>
-              <p className="mt-2 text-sm text-body dark:text-bodydark">
-                This view is ready for the future Initial Analysis comparison workflow.
-              </p>
-            </div>
-          </section>
+          <InitialComparison key={seoState.clientName} client={seoState.clientName} />
         </>
       )}
 

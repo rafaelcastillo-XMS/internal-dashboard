@@ -1,3 +1,4 @@
+import { reviewInitialAnalyses } from './server/initialAnalysisReview.js'
 import path from "path"
 import fs from "fs"
 import { execFile } from "child_process"
@@ -780,10 +781,11 @@ function aiPlugin() {
         const isAsk           = req.url === "/api/ai/ask"              && req.method === "POST"
         const isInsight       = req.url === "/api/ai/task-insight"     && req.method === "POST"
         const isSemInsight    = req.url === "/api/ai/sem-insights"     && req.method === "POST"
+        const isInitialReview = req.url === "/api/ai/initial-analysis-review" && req.method === "POST"
         const isSeoInsight    = req.url === "/api/ai/seo-insights"     && req.method === "POST"
         const isSocialInsight = req.url === "/api/ai/social-insights"  && req.method === "POST"
         const isPromptOptimize = req.url === "/api/ai/prompt-optimize"  && req.method === "POST"
-        if (!isPerformanceChat && !isAsk && !isInsight && !isSemInsight && !isSeoInsight && !isSocialInsight && !isPromptOptimize) { next(); return }
+        if (!isInitialReview && !isPerformanceChat && !isAsk && !isInsight && !isSemInsight && !isSeoInsight && !isSocialInsight && !isPromptOptimize) { next(); return }
 
         if (isPromptOptimize) {
           try {
@@ -803,7 +805,8 @@ function aiPlugin() {
         const body = await readJsonBody(req) as Record<string, unknown>
         let tag = "ai-ask"
         let run: () => Promise<unknown> = () => askDashboardAi(body as never)
-        if (isPerformanceChat) { tag = "ai-performance-chat"; run = () => chatPerformanceAi(body as never) }
+        if (isInitialReview) { tag = "initial-analysis-review"; run = () => reviewInitialAnalyses(body, req.headers.authorization, DASHBOARD_SUPABASE_URL, DASHBOARD_SUPABASE_ANON_KEY) }
+        else if (isPerformanceChat) { tag = "ai-performance-chat"; run = () => chatPerformanceAi(body as never) }
         else if (isInsight)       { tag = "ai-task-insight";    run = () => getTaskInsight(body as never) }
         else if (isSemInsight)    { tag = "ai-sem-insights";    run = () => getSemInsights(body as never) }
         else if (isSocialInsight) { tag = "ai-social-insights"; run = () => getSocialInsights(body as never) }
