@@ -14,7 +14,7 @@ it('reads the chosen pair under the session and sends images in baseline to foll
   const versions = [{ id: 2, title: 'Follow-up' }, { id: 8, title: 'Base' }]
   const rows = versions.map(({ id }) => ({
     analysis_version_id: id, section: 'tech', item: 'Speed', status: id === 8 ? 'fail' : 'pass',
-    evidence: [{ path: 'Example/' + id + '/speed.png' }, { path: 'Example/notes.txt' }],
+    evidence: [{ path: 'Example/' + id + '/speed.png' }, { path: 'Example/' + id + '/report.PDF', name: 'SEO report.pdf' }, { path: 'Example/notes.txt' }],
   }))
   let payload
   vi.stubGlobal('fetch', vi.fn(async (inputUrl, options) => {
@@ -34,7 +34,11 @@ it('reads the chosen pair under the session and sends images in baseline to foll
     expect(url.searchParams.get('analysis_version_id')).toBe('in.(8,2)')
     return Response.json(rows)
   }))
-  await expect(run()).resolves.toEqual({ review: 'Review', images: 2, omitted: 2 })
+  await expect(run()).resolves.toEqual({ review: 'Review', images: 2, pdfs: 2, omitted: 2 })
+  const pdfs = payload.input[0].content.filter(part => part.type === 'input_file')
+  expect(pdfs.map(part => new URL(part.file_url).pathname)).toEqual([
+    expect.stringContaining('/8/report.PDF'), expect.stringContaining('/2/report.PDF'),
+  ])
   const images = payload.input[0].content.filter(part => part.type === 'input_image')
   expect(images[0].image_url).toContain('/8/speed.png')
   expect(images[1].image_url).toContain('/2/speed.png')

@@ -10,7 +10,7 @@ type Entry = {
   status: string | null
   comments: string | null
 }
-type Review = { review: string; images: number; omitted: number }
+type Review = { review: string; images: number; pdfs?: number; omitted: number }
 const panel = 'rounded-xl border border-stroke bg-white p-5 dark:border-strokedark dark:bg-boxdark'
 const button = 'rounded-lg bg-[#1A72D9] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50'
 const labels: Record<string, string> = { pass: 'OK', fail: 'Issue', na: 'N/A' }
@@ -28,6 +28,7 @@ function ComparisonResult({ client, baseline, followup }: { client: string; base
   const [error, setError] = useState('')
   const [review, setReview] = useState<Review | null>(null)
   const [busy, setBusy] = useState(false)
+  const [filter, setFilter] = useState('All items')
 
   useEffect(() => {
     let active = true
@@ -71,19 +72,32 @@ function ComparisonResult({ client, baseline, followup }: { client: string; base
     pairs.set(key, pair)
   }
 
+  const comparisons = Array.from(pairs, ([key, { before, after }]) => ({
+    key, before, after, change: checklistChange(before?.status, after?.status),
+  }))
+  const filters = ['All items', 'Improved', 'Regressed', 'Still an issue', 'Still OK', 'Insufficient data']
+  const visible = comparisons.filter(row => filter === 'All items' || row.change === filter)
+
   return <section className={panel} aria-live="polite">
     {error && <p role="alert" className="mb-3 text-red-600">{error}</p>}
     {!entries && !error && <p>Loading checklist…</p>}
     {entries && <>
       <h2 className="text-lg font-semibold">{baseline.title} → {followup.title}</h2>
+      {pairs.size > 0 && <div className="my-3 flex flex-wrap gap-2" role="group" aria-label="Filter by checklist change">
+        {filters.map(label => {
+          const count = label === 'All items' ? pairs.size : comparisons.filter(row => row.change === label).length
+          return <button key={label} type="button" aria-pressed={filter === label} disabled={!count}
+            className="rounded-lg border px-3 py-1 text-sm aria-pressed:bg-[#1A72D9] aria-pressed:text-white disabled:opacity-50"
+            onClick={() => setFilter(label)}>{label} ({count})</button>
+        })}
+      </div>}
       <div className="my-4 overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead><tr>{['Checklist item', baseline.title, followup.title, 'Change'].map((title, i) =>
             <th key={i} className="px-3 py-2">{title}</th>)}</tr></thead>
-          <tbody>{Array.from(pairs, ([key, { before, after }]) => {
+          <tbody>{visible.map(({ key, before, after, change }) => {
             const entry = (after ?? before)!
             const section = SECTIONS.find(s => s.key === entry.section)
-            const change = checklistChange(before?.status, after?.status)
             return <tr key={key} className="border-t border-stroke align-top dark:border-strokedark">
               <th className="px-3 py-3"><small className="block font-normal text-body">{section?.title ?? entry.section}</small>{entry.item}</th>
               {[before, after].map((row, i) => <td key={i} className="min-w-32 px-3 py-3">
@@ -98,10 +112,10 @@ function ComparisonResult({ client, baseline, followup }: { client: string; base
       {pairs.size === 0 && <p>No saved checklist entries in these analyses.</p>}
       {review ? <div className="border-t pt-4">
         <h3 className="font-semibold">Evidence review</h3>
-        <p className="my-2 text-xs">{review.images} images reviewed · {review.omitted} attachments skipped</p>
+        <p className="my-2 text-xs">{review.images} images · {review.pdfs ?? 0} PDFs · {review.omitted} attachments skipped</p>
         <p className="whitespace-pre-wrap text-sm">{review.review}</p>
       </div> : <button className={button} onClick={analyze} disabled={busy || !pairs.size}>
-        {busy ? 'Analyzing evidence…' : 'Analyze comments and images with OpenAI'}
+        {busy ? 'Analyzing evidence…' : 'Analyze comments, images and PDFs with OpenAI'}
       </button>}
     </>}
   </section>
