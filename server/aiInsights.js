@@ -15,9 +15,9 @@ const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 // and /api/ai/social-insights still run on Anthropic. Prod only ever had an
 // OPENAI_API_KEY, so the two panels the team actually uses live on that side.
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
-// ponytail: model pinned, not read from OPENAI_MODEL — that var is set to the
-// non-existent "gpt-5.6" and would 404. Change here if the model moves.
-const INSIGHTS_MODEL = "gpt-5"
+// ponytail: model pinned, not read from OPENAI_MODEL (that one is for the prompt
+// optimizer). Also used by initialAnalysisReview.js. Change here when OpenAI retires it.
+export const INSIGHTS_MODEL = "gpt-6.2-sol"
 
 const INSIGHT_ITEM = {
   type: "object",
@@ -88,7 +88,7 @@ export async function callOpenAiInsights({ system, user, schemaName, schema = IN
       text: {
         format: { type: "json_schema", name: schemaName, strict: true, schema },
       },
-      // gpt-5 spends output tokens on reasoning before emitting the JSON, so the
+      // The model spends output tokens on reasoning before emitting the JSON, so the
       // budget covers both. Low effort is enough for 6-9 bounded action items;
       // at 2000 total the reply came back status:"incomplete".
       reasoning: { effort: "low" },
