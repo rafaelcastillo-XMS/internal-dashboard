@@ -40,6 +40,7 @@ it('reads the chosen pair under the session and sends images in baseline to foll
     expect.stringContaining('/8/report.PDF'), expect.stringContaining('/2/report.PDF'),
   ])
   const images = payload.input[0].content.filter(part => part.type === 'input_image')
+  expect(images.every(part => part.detail === 'high')).toBe(true)
   expect(images[0].image_url).toContain('/8/speed.png')
   expect(images[1].image_url).toContain('/2/speed.png')
 })

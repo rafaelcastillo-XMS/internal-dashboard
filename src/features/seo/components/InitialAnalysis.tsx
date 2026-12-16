@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase'
 import { Plus, Trash2, X } from 'lucide-react'
 import { useDashboardAccess } from '@/context/useDashboardAccess'
 import { removeAuditEvidence, canDeleteAuditEvidence } from '../lib/auditEvidence'
+import { compressImage } from '../lib/compressImage'
 import { SlideToConfirmDialog } from './SlideToConfirmDialog'
 
 import { SECTIONS, itemIdentity, rowKey, previousChecklistRows, type Accent, type SectionDef } from '../lib/initialAnalysisChecklist'
@@ -234,10 +235,11 @@ export function InitialAnalysis({ clientName, domain }: { clientName: string; do
     if (dbErr) { setError(dbErr.message); loadRows() }
   }
 
-  async function uploadEvidence(section: SectionDef, item: string, file: File) {
+  async function uploadEvidence(section: SectionDef, item: string, original: File) {
     const key = rowKey(section.key, item)
     setUploading(key)
     setError('')
+    const file = await compressImage(original)
     const safeName = file.name.replace(/[^\w.-]+/g, '_')
     const path = `${clientName}/${activeVersionId}/${section.key}/${crypto.randomUUID()}_${safeName}`
     const { error: upErr } = await supabase.storage.from('audit-evidence').upload(path, file)

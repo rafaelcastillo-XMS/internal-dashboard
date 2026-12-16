@@ -45,7 +45,9 @@ export async function reviewInitialAnalyses(body, authorization, url, key) {
           content.push({ type: 'input_file', file_url: signed.data.signedUrl })
           pdfs++
         } else {
-          content.push({ type: 'input_image', image_url: signed.data.signedUrl })
+          // 'high' makes OpenAI downscale large screenshots; the default keeps full size
+          // and rejects the whole request when one image exceeds 30000 patches (~30 MP).
+          content.push({ type: 'input_image', image_url: signed.data.signedUrl, detail: 'high' })
           images++
         }
       }
