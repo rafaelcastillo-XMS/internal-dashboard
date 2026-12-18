@@ -7,7 +7,7 @@ import { useSEODashboardState, formatDateLabel } from '@/features/seo/hooks/useS
 import { QuarterlyReportConfigModal, GBP_IMAGE_TARGET } from '@/features/seo/components/QuarterlyReportConfigModal'
 import { safeDomain } from '@/features/seo/lib/exportQuarterlySeoReport'
 import { buildClientQuarterlyReportBlob } from '@/features/seo/lib/exportClientQuarterlyReport'
-import type { QuarterlyReportData, AhrefsSnapshot } from '@/features/seo/lib/exportClientQuarterlyReport'
+import type { QuarterlyReportData } from '@/features/seo/lib/exportClientQuarterlyReport'
 import {
   createCustomSection,
   createDefaultReportSections,
@@ -206,14 +206,11 @@ export function SEOClientReports() {
     if (!reportRes.ok || reportJson.error) throw new Error(reportJson.error ?? 'Could not generate the report')
     const data = reportJson as QuarterlyReportData
 
-    const [snapshotsRes, psiRes, profileRes] = await Promise.allSettled([
-      supabase.from('seo_ahrefs_snapshots').select('snapshot_date, domain_rating, organic_traffic, organic_keywords, backlinks, referring_domains')
-        .eq('client', state.clientName).order('snapshot_date', { ascending: false }).limit(2),
+    const [psiRes, profileRes] = await Promise.allSettled([
       fetch(`/api/seo/pagespeed?url=${encodeURIComponent(`https://${domain}`)}`).then((r) => r.ok ? r.json() : null),
       supabase.from('client_profiles').select('logo_url').eq('client_id', state.selectedClientId).maybeSingle(),
     ])
 
-    const ahrefsSnapshots = snapshotsRes.status === 'fulfilled' ? (snapshotsRes.value.data as AhrefsSnapshot[] | null) ?? [] : []
     const psiScore = psiRes.status === 'fulfilled' && psiRes.value ? psiRes.value.score ?? null : null
     const clientLogoUrl = profileRes.status === 'fulfilled' ? profileRes.value.data?.logo_url ?? '' : ''
 
@@ -221,7 +218,6 @@ export function SEOClientReports() {
       data,
       clientName: state.clientName || domain,
       psiScore,
-      ahrefsSnapshots,
       clientLogoUrl,
       gbpImageUrls: gbpImages.map(image => image.dataUrl),
       sections: reportSections.filter(section => section.included).map(section => ({ title: section.title, text: section.text, images: section.images.map(image => image.dataUrl), group: section.custom ? 'custom' as const : section.seasonLabel ? 'seasonal' as const : undefined })),

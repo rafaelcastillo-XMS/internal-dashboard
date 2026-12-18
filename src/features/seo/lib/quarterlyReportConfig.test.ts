@@ -121,12 +121,20 @@ describe('quarterly report configuration', () => {
 
   it('pre-selects seasonal audits by the middle month of the report period', () => {
     const selected = (startDate: string, endDate: string) => createDefaultReportSections({ startDate, endDate }).filter(s => s.seasonLabel && s.included).map(s => s.id)
-    expect(selected('2025-11-03', '2026-01-31')).toEqual(['meta-tags', 'broken-links', 'health-score'])
+    expect(selected('2025-11-03', '2026-01-31')).toEqual(['meta-tags', 'broken-links'])
     expect(selected('2026-05-01', '2026-07-30')).toEqual(['image-optimization', 'plagiarism'])
     // A report run late in November still mostly covers Aug–Oct.
     expect(selected('2026-08-27', '2026-11-25')).toEqual([])
     expect(selected('2026-02-01', '2026-04-30')).toEqual([])
     expect(createDefaultReportSections().filter(s => s.seasonLabel).every(s => !s.included)).toBe(true)
+  })
+
+  it('always includes the Health Score page, whatever the period', () => {
+    for (const startDate of ['2026-02-01', '2026-08-01', '2025-11-01']) {
+      const health = createDefaultReportSections({ startDate, endDate: startDate.replace(/-01$/, '-28') }).find(s => s.id === 'health-score')
+      expect(health).toMatchObject({ included: true })
+      expect(health?.seasonLabel).toBeUndefined()
+    }
   })
 })
 

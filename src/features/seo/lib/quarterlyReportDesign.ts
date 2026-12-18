@@ -19,12 +19,16 @@ export const REPORT = {
   margin: 25,
   width: 166,
   right: 191,
-  bottom: 249,
+  // Content stops above the footer wave's highest point.
+  bottom: 245,
 }
 
-export interface Letterhead { header?: string; footer?: string }
-const HEADER_HEIGHT = 215.9 * 387 / 2048
-const FOOTER_HEIGHT = 215.9 * 151 / 2008
+/** Waves from the SEO team's report template (AC Now example) plus the current XMS logo. */
+export interface Letterhead { header?: string; footer?: string; logo?: string }
+const HEADER_HEIGHT = 215.9 * 122 / 1152
+const FOOTER_HEIGHT = 215.9 * 169 / 1152
+const LOGO_WIDTH = 42
+const LOGO_HEIGHT = LOGO_WIDTH * 370 / 1314
 
 export interface ReportFonts { regular: string; bold: string; display: string }
 
@@ -43,9 +47,11 @@ export class QuarterlyReportLayout {
   readonly sans: string
   readonly display: string
   private sectionTitle = ''
-  private sectionLabel = ''
 
-  constructor(readonly pdf: jsPDF, readonly period: string, readonly client: string, fonts?: ReportFonts, private letterhead: Letterhead = {}) {
+  /** Shown top-left on every inner page, e.g. 'SEO Quarterly Report'. */
+  reportName = 'SEO Report'
+
+  constructor(readonly pdf: jsPDF, readonly period: string, fonts?: ReportFonts, private letterhead: Letterhead = {}) {
     registerReportFonts(pdf, fonts)
     this.sans = fonts ? 'ReportSans' : 'helvetica'
     this.display = fonts ? 'ReportDisplay' : 'times'
@@ -97,7 +103,7 @@ export class QuarterlyReportLayout {
     return this.text(value, x, y, width, size, color)
   }
 
-  /** Official letterhead: header wave with logo, footer bar with contact details. */
+  /** Template chrome: header wave, footer wave with website and logo. */
   chrome() {
     const { pdf } = this
     const { pageWidth: w, pageHeight: h } = REPORT
@@ -117,24 +123,38 @@ export class QuarterlyReportLayout {
       pdf.setFillColor(...REPORT.brandBlue)
       pdf.rect(0, h - FOOTER_HEIGHT, w, FOOTER_HEIGHT, 'F')
     }
+    pdf.setFont(this.sans, 'normal')
+    pdf.setFontSize(9)
+    pdf.setTextColor(...REPORT.white)
+    pdf.text('www.xperienceaimarketing.com', REPORT.margin - 10, h - 8)
+    pdf.link(REPORT.margin - 10, h - 12, 55, 6, { url: 'https://xperienceaimarketing.com' })
+    if (this.letterhead.logo) {
+      try {
+        pdf.addImage(this.letterhead.logo, 'PNG', w - LOGO_WIDTH - 12, h - LOGO_HEIGHT - 4, LOGO_WIDTH, LOGO_HEIGHT, 'letterhead-logo')
+      } catch { /* the website line is enough when the logo cannot be decoded */ }
+    }
   }
 
-  page(title: string, label: string, continued = false) {
+  page(title: string) {
     this.sectionTitle = title
-    this.sectionLabel = label
     const { pdf } = this
     pdf.addPage()
     this.chrome()
-    this.label(`${label}${continued ? ' / CONTINUED' : ''}`, REPORT.margin, 37, REPORT.brandBlue)
     pdf.setFont(this.sans, 'normal')
-    pdf.setFontSize(7.5)
+    pdf.setFontSize(9)
     pdf.setTextColor(...REPORT.muted)
-    pdf.text(clean(this.period), REPORT.right, 37, { align: 'right' })
+    const name = clean(this.reportName)
+    pdf.text(name, REPORT.margin, 35)
+    const x = REPORT.margin + pdf.getTextWidth(name) + 4
+    pdf.setDrawColor(...REPORT.muted)
+    pdf.setLineWidth(0.3)
+    pdf.line(x, 31.5, x, 36)
+    pdf.text(clean(this.period), x + 4, 35)
     return this.title(title, REPORT.margin, 50) + 7
   }
 
   ensure(y: number, height: number) {
-    return y + height > REPORT.bottom ? this.page(this.sectionTitle, this.sectionLabel, true) : y
+    return y + height > REPORT.bottom ? this.page(this.sectionTitle) : y
   }
 
   paragraph(text: string, y: number, size = 10.5) {
@@ -208,7 +228,7 @@ export class QuarterlyReportLayout {
       const wrapped = row.map((cell, i) => this.pdf.splitTextToSize(clean(cell), widths[i] - 8) as string[])
       const lineCount = Math.max(...wrapped.map(lines => lines.length))
       const rowHeight = Math.max(10.5, lineCount * 4.76 + 5)
-      if (y + rowHeight > REPORT.bottom) y = header(this.page(this.sectionTitle, this.sectionLabel, true))
+      if (y + rowHeight > REPORT.bottom) y = header(this.page(this.sectionTitle))
       let offset = 0
       while (offset < lineCount) {
         const capacity = Math.max(1, Math.floor((REPORT.bottom - y - 5) / 4.76))
@@ -224,7 +244,7 @@ export class QuarterlyReportLayout {
         })
         y += height
         offset += count
-        if (offset < lineCount) y = header(this.page(this.sectionTitle, this.sectionLabel, true))
+        if (offset < lineCount) y = header(this.page(this.sectionTitle))
       }
     })
     return y + 10
@@ -306,21 +326,5 @@ export class QuarterlyReportLayout {
     pdf.setLineCap('butt')
     pdf.setLineWidth(0.25)
     return y + 78
-  }
-
-  finish() {
-    const { pdf } = this
-    const count = pdf.getNumberOfPages()
-    for (let page = 2; page < count; page++) {
-      pdf.setPage(page)
-      pdf.setDrawColor(...REPORT.line)
-      pdf.setLineWidth(0.25)
-      pdf.line(REPORT.margin, 253, REPORT.right, 253)
-      this.singleLine(`${this.client} / Xperience Ai Marketing`, REPORT.margin, 258.5, 140)
-      pdf.setFont(this.sans, 'bold')
-      pdf.setFontSize(7)
-      pdf.text(`${String(page).padStart(2, '0')} / ${String(count).padStart(2, '0')}`, REPORT.right, 258.5, { align: 'right' })
-    }
-    pdf.setPage(count)
   }
 }

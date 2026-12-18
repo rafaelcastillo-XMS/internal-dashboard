@@ -188,6 +188,12 @@ export const SEO_ACTION_SECTIONS = [
     text: "We have updated your website sitemap to reflect changes and additions to the website. A sitemap is a file that provides an organized list of a website's pages, making it easier for search engines like Google to find and understand them. This helps with the process of indexing, which is when search engines store information about these pages in their database so they can show them as results when someone performs a search. In short, a sitemap acts as a guide to make the website's pages easier to find and appear in search results.",
     defaultIncluded: true,
   },
+  {
+    id: 'health-score',
+    title: 'Website Health Score',
+    text: 'The site health score summarizes the technical condition of your website, based on an audit of issues such as crawl errors, page speed, security and on-page structure. We monitor this score and address the issues found to keep your website in good technical shape for search engines. See below the evolution of the score during this period.',
+    defaultIncluded: true,
+  },
 ] as const
 
 const NOV_JAN = { label: 'Nov–Jan', months: [11, 12, 1] }
@@ -205,12 +211,6 @@ export const SEASONAL_SECTIONS = [
     id: 'broken-links',
     title: 'Broken Links Review',
     text: "We scanned your website for broken links, which are links that lead to pages that no longer exist or return an error. Broken links interrupt your visitors' experience and waste the time search engines spend crawling your website. See below the status of the links detected and corrected during this period.",
-    season: NOV_JAN,
-  },
-  {
-    id: 'health-score',
-    title: 'Website Health Score',
-    text: 'The site health score summarizes the technical condition of your website, based on an audit of issues such as crawl errors, page speed, security and on-page structure. We monitor this score and address the issues found to keep your website in good technical shape for search engines. See below the evolution of the score during this period.',
     season: NOV_JAN,
   },
   {
