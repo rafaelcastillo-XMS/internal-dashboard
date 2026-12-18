@@ -15,11 +15,27 @@ const DATA: QuarterlyReportData = {
     labels: ['Aug', 'Sep', 'Oct'], series: [20, 30, 50],
   },
   keywords: { top: [], newTerms: [], newCount: 0 },
-  pages: { top: [], gainers: [], losers: [] },
   devices: [],
-  countries: [],
-  conversions: null,
-  users: null,
+  analytics: null,
+  sitemap: null,
+}
+
+const ANALYTICS = {
+  activeUsers: '1.5K', newUsers: '1.4K', engagementRate: '30%', pagesPerUser: '1.6', engagementTime: '0:17',
+  labels: ['8/1', '9/1'], series: [10, 20],
+  events: [{ name: 'page_view', count: 2400, users: 1400 }, { name: 'custom_event', count: 5, users: 2 }],
+}
+
+function textOf(pdf: jsPDF) {
+  return vi.mocked(pdf.text).mock.calls.map(call => call[0]).flat().join(' ')
+}
+
+class TextSpyPdf extends jsPDF {
+  constructor() {
+    super({ unit: 'mm', format: 'letter' })
+    vi.spyOn(this as jsPDF, 'text')
+    vi.spyOn(this as jsPDF, 'addImage')
+  }
 }
 
 describe('client quarterly report PDF', () => {
@@ -43,14 +59,14 @@ describe('client quarterly report PDF', () => {
         vi.spyOn(this as jsPDF, 'text')
       }
     }
-    const pdf = buildClientQuarterlyPdf({ data: { ...DATA, conversions: { current: 7, previous: 5, delta: 40 } }, clientName: 'Example' }, InspectedPdf, {
+    const pdf = buildClientQuarterlyPdf({ data: DATA, clientName: 'Example' }, InspectedPdf, {
       fonts: { regular: font('Lato-Regular.ttf'), bold: font('Lato-Bold.ttf'), display: font('DMSerifDisplay-Regular.ttf') },
     })
     const content = vi.mocked(pdf.text).mock.calls.map(call => call[0]).flat().join(' ')
     expect(content).toContain('100 organic clicks')
     expect(content).toContain('vs. previous period')
     expect(pdf.getFontList()).toMatchObject({ ReportSans: ['normal', 'bold'], ReportDisplay: ['normal'] })
-    expect(pdf.getNumberOfPages()).toBe(7)
+    expect(pdf.getNumberOfPages()).toBe(6)
     expect(pdf.output('arraybuffer').byteLength).toBeGreaterThan(20000)
   })
 
@@ -61,13 +77,13 @@ describe('client quarterly report PDF', () => {
         vi.spyOn(this as jsPDF, 'text')
       }
     }
-    const pdf = buildClientQuarterlyPdf({ data: { ...DATA, conversions: { current: 7, previous: 5, delta: 40 } }, clientName: 'Example' }, InspectedPdf)
+    const pdf = buildClientQuarterlyPdf({ data: DATA, clientName: 'Example' }, InspectedPdf)
     const content = vi.mocked(pdf.text).mock.calls.map(call => call[0]).flat().join(' ')
-    const order = ['Quarterly executive summary', 'Google Business Profile', 'Top keywords', 'Performance by device', 'Site speed', 'Thank you for'].map(title => content.indexOf(title))
+    const order = ['Google Business Profile', 'Top keywords', 'Performance by device', 'Google Search Console', 'Thank you for'].map(title => content.indexOf(title))
     expect(order.every(index => index >= 0)).toBe(true)
     expect([...order].sort((a, b) => a - b)).toEqual(order)
     // Pages the SEO team asked to remove (second review), plus the old "01 / THE OVERVIEW" labels.
-    for (const removed of ['Technical site status', 'About this report', 'Conversions generated from SEO', 'Organic traffic', 'Top-performing pages', 'TOP COUNTRIES', 'Domain authority', 'CONTINUED', 'THE OVERVIEW']) {
+    for (const removed of ['Technical site status', 'About this report', 'Conversions generated from SEO', 'Organic traffic', 'Top-performing pages', 'TOP COUNTRIES', 'Domain authority', 'CONTINUED', 'THE OVERVIEW', 'Quarterly executive summary', 'Site speed & experience']) {
       expect(content).not.toContain(removed)
     }
     expect(content).not.toMatch(/Xperience Marketing Solutions|xperiencemarketingsolutions|SEARCH INTELLIGENCE|info@xperienceusa/i)
@@ -86,8 +102,6 @@ describe('client quarterly report PDF', () => {
     const declining: QuarterlyReportData = {
       ...DATA,
       totals: { ...DATA.totals, clicksDelta: -12, impressionsDelta: -4, positionDelta: -1.5 },
-      conversions: { current: 4, previous: 5, delta: -20 },
-      pages: { top: [], gainers: [], losers: [{ page: '/old', clicks: 1, prevClicks: 9, delta: -8 }] },
     }
     buildClientQuarterlyPdf({ data: declining, clientName: 'Example' }, Reused)
     const usedAmber = [...fill.mock.calls, ...text.mock.calls].some(([r, g, b]) => r === REPORT.amber[0] && g === REPORT.amber[1] && b === REPORT.amber[2])
@@ -174,7 +188,7 @@ describe('client quarterly report PDF', () => {
 
   it('renders a useful local-presence state when a supplied image cannot be decoded', () => {
     const pdf = buildClientQuarterlyPdf({ data: DATA, clientName: 'Example' }, jsPDF, { gbpImage: 'data:image/png;base64,invalid' })
-    expect(pdf.getNumberOfPages()).toBe(7)
+    expect(pdf.getNumberOfPages()).toBe(6)
     expect(pdf.output('arraybuffer').byteLength).toBeGreaterThan(1000)
   })
 
@@ -193,5 +207,56 @@ describe('client quarterly report PDF', () => {
     const mixed = buildClientQuarterlyPdf(options, jsPDF, { gbpImages: ['invalid', ONE_PIXEL_PNG, ONE_PIXEL_PNG] })
     const valid = buildClientQuarterlyPdf(options, jsPDF, { gbpImages: [ONE_PIXEL_PNG, ONE_PIXEL_PNG] })
     expect(mixed.getNumberOfPages()).toBe(valid.getNumberOfPages())
+  })
+
+  it('adds Google Analytics active users and top events pages with plain-language definitions', () => {
+    const pdf = buildClientQuarterlyPdf({ data: { ...DATA, analytics: ANALYTICS }, clientName: 'Example' }, TextSpyPdf)
+    const content = textOf(pdf)
+    expect(content).toContain('Google Analytics: Active Users')
+    expect(content).toContain('1.5K')
+    expect(content).toContain('ACTIVE USERS / REPORTING PERIOD')
+    expect(content).toContain('Google Analytics: Top Events')
+    expect(content).toContain('How many times pages on the site were viewed.')
+    expect(content.indexOf('Top Events')).toBeLessThan(content.indexOf('Top keywords'))
+    expect(pdf.getNumberOfPages()).toBe(8)
+  })
+
+  it('puts the Search Console summary at the end, before the closing page', () => {
+    const content = textOf(buildClientQuarterlyPdf({ data: DATA, clientName: 'Example' }, TextSpyPdf))
+    expect(content.indexOf('Google Search Console')).toBeGreaterThan(content.indexOf('Performance by device'))
+    expect(content).toContain('Average CTR')
+    expect(content).toContain('clicks / impressions')
+  })
+
+  it('gives each sitemap screenshot its own page and lists the full sitemap', () => {
+    const sitemap = { url: 'https://example.com/sitemap.xml', total: 3, urls: ['https://example.com/', 'https://example.com/about/', 'https://example.com/services/very-long-page/'] }
+    const options = { data: DATA, clientName: 'Example' }
+    const baseline = buildClientQuarterlyPdf(options, jsPDF).getNumberOfPages()
+    const pdf = buildClientQuarterlyPdf({ ...options, data: { ...DATA, sitemap }, sections: [{ id: 'sitemap', title: 'Sitemap Updated and Submission', text: 'SITEMAP', images: [ONE_PIXEL_PNG, ONE_PIXEL_PNG] }] }, TextSpyPdf)
+    const content = textOf(pdf)
+    expect(pdf.getNumberOfPages()).toBe(baseline + 3)
+    expect(content).toContain('Your Website Sitemap')
+    expect(content).toContain('/services/very-long-page/')
+    expect(content).toContain('These are the 3 pages')
+  })
+
+  it('fits six Google Posts on one page and labels Site Speed screenshots', () => {
+    const options = { data: DATA, clientName: 'Example' }
+    const baseline = buildClientQuarterlyPdf(options, jsPDF).getNumberOfPages()
+    const pdf = buildClientQuarterlyPdf({ ...options, sections: [
+      { id: 'posts', title: 'Google Posts', text: 'POSTS', images: Array(6).fill(ONE_PIXEL_PNG) },
+      { id: 'site-speed', title: 'Site Speed', text: 'SPEED', images: [ONE_PIXEL_PNG, ONE_PIXEL_PNG] },
+    ] }, TextSpyPdf)
+    expect(pdf.getNumberOfPages()).toBe(baseline + 2)
+    expect(textOf(pdf)).toContain('MOBILE')
+    expect(textOf(pdf)).toContain('DESKTOP')
+    const posts = vi.mocked(pdf.addImage).mock.calls.filter(call => (call[0] as unknown) === ONE_PIXEL_PNG).slice(0, 6)
+    expect(new Set(posts.map(call => Math.round(Number((call as unknown[])[2])))).size).toBe(3)
+  })
+
+  it('uses at most two initials on the cover when the client has no logo', () => {
+    const content = textOf(buildClientQuarterlyPdf({ data: DATA, clientName: 'All Star Sunrooms' }, TextSpyPdf))
+    expect(content).toContain('AS')
+    expect(content).not.toContain('ASS')
   })
 })

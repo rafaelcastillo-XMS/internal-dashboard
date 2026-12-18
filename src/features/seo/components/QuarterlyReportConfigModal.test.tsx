@@ -24,6 +24,13 @@ const baseProps = {
   onSaveDraft: () => undefined,
 }
 
+/** Opening tag of the button whose label contains `label`. */
+function buttonTag(html: string, label: string) {
+  const end = html.indexOf(label)
+  const start = html.lastIndexOf('<button', end)
+  return html.slice(start, html.indexOf('>', start) + 1)
+}
+
 describe('QuarterlyReportConfigModal', () => {
   beforeAll(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-30T12:00:00Z')) })
   afterAll(() => { vi.useRealTimers() })
@@ -106,7 +113,7 @@ describe('QuarterlyReportConfigModal', () => {
   it('explains an invalid period and blocks saving', () => {
     const html = renderToStaticMarkup(<QuarterlyReportConfigModal {...baseProps} period={{ startDate: '2026-10-01', endDate: '2026-09-01' }} />)
     expect(html).toContain('The start date must be before the end date.')
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*Save as draft/s)
+    expect(buttonTag(html, 'Save as draft')).toContain('disabled=""')
   })
 
   it('reopens a draft saved with custom dates in custom mode', () => {
@@ -115,18 +122,29 @@ describe('QuarterlyReportConfigModal', () => {
     expect(html).toContain('value="2026-07-29"')
   })
 
-  it('edits custom sections by title, keeps them out of the fixed lists and blocks untitled ones', () => {
+  it('edits highlights by title, keeps them out of the fixed lists and asks for a title and 2-4 photos', () => {
     const sections = [...createDefaultReportSections(), { id: 'c1', title: '', text: '', included: true, images: [], custom: true }]
     const html = renderToStaticMarkup(<QuarterlyReportConfigModal {...baseProps} sections={sections} />)
-    expect(html).toContain('Custom Sections')
-    expect(html).toContain('aria-label="Custom section title"')
-    expect(html).toContain('Add a title to every custom section.')
-    expect(html).toContain('Add section')
+    expect(html).toContain('Highlights')
+    expect(html).toContain('aria-label="Highlight title"')
+    expect(html).toContain('Add a title to every highlight.')
+    expect(html).toContain('Add highlight')
     // Untitled sections only block generation; the draft can still be saved.
-    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>.*Save as draft/s)
+    expect(buttonTag(html, 'Save as draft')).not.toContain('disabled=""')
     const titled = renderToStaticMarkup(<QuarterlyReportConfigModal {...baseProps} sections={[{ ...sections[sections.length - 1], title: 'Ribbon Cutting' }]} />)
-    expect(titled).not.toContain('Add a title to every custom section.')
-    expect(titled).toContain('aria-label="Remove custom section Ribbon Cutting"')
+    expect(titled).not.toContain('Add a title to every highlight.')
+    expect(titled).toContain('Each highlight needs 2 to 4 photos.')
+    expect(titled).toContain('aria-label="Remove highlight Ribbon Cutting"')
+  })
+
+  it('shows the preview pane and the last preview PDF', () => {
+    const empty = renderToStaticMarkup(<QuarterlyReportConfigModal {...baseProps} onRefreshPreview={() => undefined} />)
+    expect(empty).toContain('Preview report')
+    expect(empty).toContain('No preview yet.')
+    const built = renderToStaticMarkup(<QuarterlyReportConfigModal {...baseProps} previewUrl="blob:report" onRefreshPreview={() => undefined} />)
+    expect(built).toContain('Refresh preview')
+    expect(built).toContain('<iframe title="Report preview" src="blob:report"')
+    const loading = renderToStaticMarkup(<QuarterlyReportConfigModal {...baseProps} previewStatus="Building the report pages…" onRefreshPreview={() => undefined} />)
+    expect(loading).toContain('Building the report pages…')
   })
 })
-

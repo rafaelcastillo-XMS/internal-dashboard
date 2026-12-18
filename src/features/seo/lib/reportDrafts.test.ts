@@ -14,7 +14,10 @@ describe('report drafts', () => {
 
     const inputs = await fromSavedConfig(config, period, async path => `loaded:${path}`)
     expect(inputs.gbpImages[0].dataUrl).toBe('loaded:c/images/g.png')
-    expect(inputs.sections[0]).toMatchObject({ title: 'Ribbon Cutting', custom: true, images: [{ id: 's1', dataUrl: 'loaded:c/images/a.jpg' }] })
+    // Template pages added since the draft was saved come back too, before the highlights.
+    expect(inputs.sections.map(section => section.id)).toContain('site-speed')
+    expect(inputs.sections[inputs.sections.length - 1].custom).toBe(true)
+    expect(inputs.sections.find(section => section.custom)).toMatchObject({ title: 'Ribbon Cutting', custom: true, images: [{ id: 's1', dataUrl: 'loaded:c/images/a.jpg' }] })
   })
 
   it('refuses to save images that were not uploaded', () => {

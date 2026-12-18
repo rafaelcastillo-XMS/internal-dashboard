@@ -190,7 +190,11 @@ export class QuarterlyReportLayout {
     this.pdf.setFont(this.sans, 'normal')
     this.pdf.setFontSize(8)
     const detailLines = Math.max(...items.map(item => this.pdf.splitTextToSize(clean(item.detail ?? ''), width - 14).length))
-    const height = 38 + detailLines * 4.3
+    this.pdf.setFont(this.sans, 'bold')
+    this.pdf.setFontSize(9)
+    // Narrow 4-card rows can wrap a label; push the detail down instead of overlapping it.
+    const labelShift = (Math.max(...items.map(item => this.pdf.splitTextToSize(clean(item.label), width - 14).length)) - 1) * 4.8
+    const height = 38 + labelShift + detailLines * 4.3
     y = this.ensure(y, height + 8)
     items.forEach((item, i) => {
       const x = REPORT.margin + i * (width + gap)
@@ -204,7 +208,7 @@ export class QuarterlyReportLayout {
       const valueSize = Math.min(26, 26 * (width - 14) / Math.max(this.pdf.getTextWidth(clean(item.value)), 1))
       this.text(item.value, x + 7, y + 20, width - 14, valueSize, REPORT.brandBlue, 'bold')
       this.text(item.label, x + 7, y + 29, width - 14, 9, REPORT.ink, 'bold')
-      if (item.detail) this.text(item.detail, x + 7, y + 37, width - 14, 8, item.color ?? REPORT.muted)
+      if (item.detail) this.text(item.detail, x + 7, y + 37 + labelShift, width - 14, 8, item.color ?? REPORT.muted)
     })
     return y + height + 9
   }
@@ -250,14 +254,16 @@ export class QuarterlyReportLayout {
     return y + 10
   }
 
-  chart(values: number[], labels: string[], y: number) {
-    y = this.ensure(y, 101)
-    if (!values.length) return this.panel('Trend data', 'No organic click trend is available for this reporting period.', y)
+  /** Line chart in a pale panel; `compact` leaves room for metrics and definitions on the same page. */
+  chart(values: number[], labels: string[], y: number, title = 'ORGANIC CLICKS / REPORTING PERIOD', compact = false) {
+    const panelHeight = compact ? 62 : 93
+    y = this.ensure(y, panelHeight + 8)
+    if (!values.length) return this.panel('Trend data', 'No trend data is available for this reporting period.', y)
     const { pdf } = this
     pdf.setFillColor(...REPORT.pale)
-    pdf.rect(REPORT.margin, y, REPORT.width, 93, 'F')
-    this.label('ORGANIC CLICKS / REPORTING PERIOD', REPORT.margin + 8, y + 11, REPORT.brandBlue)
-    const left = REPORT.margin + 19, top = y + 24, width = 134, height = 48
+    pdf.rect(REPORT.margin, y, REPORT.width, panelHeight, 'F')
+    this.label(title, REPORT.margin + 8, y + 11, REPORT.brandBlue)
+    const left = REPORT.margin + 19, top = y + 20, width = 134, height = compact ? 28 : 52
     const max = Math.max(...values.filter(Number.isFinite), 1)
     const magnitude = 10 ** Math.floor(Math.log10(max))
     const ceiling = Math.ceil(max / magnitude) * magnitude
@@ -292,39 +298,7 @@ export class QuarterlyReportLayout {
         pdf.text(clean(label), p.x, top + height + 9, { align: 'center' })
       }
     })
-    return y + 101
+    return y + panelHeight + 8
   }
 
-  performanceScore(score: number, status: string, y: number) {
-    y = this.ensure(y, 86)
-    const { pdf } = this
-    pdf.setFillColor(...REPORT.pale)
-    pdf.rect(REPORT.margin, y, REPORT.width, 70, 'F')
-    const cx = REPORT.margin + 37, cy = y + 37, radius = 23
-    const segments = 80
-    const progress = Math.max(0, Math.min(100, score)) / 100
-    const accent = score >= 90 ? REPORT.teal : REPORT.amber
-    pdf.setLineWidth(2.5)
-    pdf.setLineCap('round')
-    for (let i = 0; i < segments; i++) {
-      const start = (135 + 270 * i / segments) * Math.PI / 180
-      const end = (135 + 270 * (i + 1) / segments) * Math.PI / 180
-      pdf.setDrawColor(...(i / segments < progress ? accent : REPORT.line))
-      pdf.line(cx + radius * Math.cos(start), cy + radius * Math.sin(start), cx + radius * Math.cos(end), cy + radius * Math.sin(end))
-    }
-    pdf.setFont(this.sans, 'bold')
-    pdf.setFontSize(28)
-    pdf.setTextColor(...REPORT.brandBlue)
-    pdf.text(clean(String(score)), cx, cy + 2, { align: 'center' })
-    pdf.setFont(this.sans, 'normal')
-    pdf.setFontSize(9)
-    pdf.setTextColor(...REPORT.muted)
-    pdf.text('/ 100', cx, cy + 10, { align: 'center' })
-    this.label('MOBILE PERFORMANCE', REPORT.margin + 76, y + 22, REPORT.brandBlue)
-    this.text(status, REPORT.margin + 76, y + 35, 79, 14, accent, 'bold')
-    this.text('Latest available measurement', REPORT.margin + 76, y + 59, 79, 9, REPORT.muted)
-    pdf.setLineCap('butt')
-    pdf.setLineWidth(0.25)
-    return y + 78
-  }
 }

@@ -1,8 +1,8 @@
 /**
  * server/quarterlyReport.js
- * Data for the client-facing SEO quarterly report: GSC totals/keywords/pages/
- * device/country breakdowns (current vs. previous period) plus GA4 users and
- * conversions. Reuses the OAuth token and GA4 helper from gbpReport.js.
+ * Data for the client-facing SEO quarterly report: GSC totals, keywords and
+ * devices (current vs. previous period), GA4 active users and events, and the
+ * site's public sitemap. Reuses the OAuth token and GA4 helper from gbpReport.js.
  */
 
 import { getAccessToken, ga4Report, fmtK, pctDelta } from "./gbpReport.js"
@@ -75,23 +75,6 @@ async function keywordComparison(site, startDate, endDate, prevStart, prevEnd) {
   }
 }
 
-async function pageComparison(site, startDate, endDate, prevStart, prevEnd, domain) {
-  const [curRows, prevRows] = await Promise.all([
-    gscQuery(site, { startDate, endDate, dimensions: ["page"], rowLimit: 20 }),
-    gscQuery(site, { startDate: prevStart, endDate: prevEnd, dimensions: ["page"], rowLimit: 500 }),
-  ])
-  const prevMap = new Map(prevRows.map((r) => [r.keys[0], r.clicks]))
-  const withDelta = curRows.map((r) => {
-    const prevClicks = prevMap.get(r.keys[0]) ?? 0
-    return { page: r.keys[0].replace(/^https?:\/\/[^/]+/, "") || "/", clicks: r.clicks, prevClicks, delta: r.clicks - prevClicks }
-  })
-  return {
-    top: [...withDelta].sort((a, b) => b.clicks - a.clicks).slice(0, 8),
-    gainers: [...withDelta].filter((p) => p.delta > 0).sort((a, b) => b.delta - a.delta).slice(0, 5),
-    losers: [...withDelta].filter((p) => p.delta < 0).sort((a, b) => a.delta - b.delta).slice(0, 5),
-  }
-}
-
 async function deviceBreakdown(site, startDate, endDate) {
   const rows = await gscQuery(site, { startDate, endDate, dimensions: ["device"], rowLimit: 10 })
   const total = rows.reduce((s, r) => s + r.clicks, 0)
@@ -100,24 +83,69 @@ async function deviceBreakdown(site, startDate, endDate) {
     .map((r) => ({ device: r.keys[0], clicks: r.clicks, pct: total > 0 ? Math.round((r.clicks / total) * 100) : 0 }))
 }
 
-async function countryBreakdown(site, startDate, endDate) {
-  const rows = await gscQuery(site, { startDate, endDate, dimensions: ["country"], rowLimit: 15 })
-  return rows.sort((a, b) => b.clicks - a.clicks).slice(0, 6)
-    .map((r) => ({ country: r.keys[0].toUpperCase(), clicks: r.clicks, impressions: r.impressions }))
+const num = (row, i) => parseFloat(row?.metricValues?.[i]?.value ?? "0")
+
+/** GA4 active users summary, daily trend and top events for the report period. */
+async function ga4Engagement(propertyId, startDate, endDate) {
+  const range = { dateRanges: [{ startDate, endDate }] }
+  const [summary, daily, events] = await Promise.all([
+    ga4Report(propertyId, { ...range, metrics: ["activeUsers", "newUsers", "engagementRate", "screenPageViewsPerUser", "userEngagementDuration"].map((name) => ({ name })) }),
+    ga4Report(propertyId, { ...range, dimensions: [{ name: "date" }], metrics: [{ name: "activeUsers" }], orderBys: [{ dimension: { dimensionName: "date" } }], limit: 400 }),
+    ga4Report(propertyId, { ...range, dimensions: [{ name: "eventName" }], metrics: [{ name: "eventCount" }, { name: "totalUsers" }], orderBys: [{ metric: { metricName: "eventCount" }, desc: true }], limit: 8 }),
+  ])
+  const row = summary.rows?.[0]
+  const activeUsers = num(row, 0)
+  const days = daily.rows ?? []
+  const step = Math.max(1, Math.floor(days.length / 12))
+  const sampled = days.filter((_, i) => i % step === 0)
+  const seconds = activeUsers > 0 ? Math.round(num(row, 4) / activeUsers) : 0
+  return {
+    activeUsers: fmtK(activeUsers),
+    newUsers: fmtK(num(row, 1)),
+    engagementRate: `${(num(row, 2) * 100).toFixed(0)}%`,
+    pagesPerUser: num(row, 3).toFixed(1),
+    engagementTime: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`, // m:ss, like GA4
+    labels: sampled.map((r) => { const d = r.dimensionValues[0].value; return `${Number(d.slice(4, 6))}/${Number(d.slice(6, 8))}` }),
+    series: sampled.map((r) => num(r, 0)),
+    events: (events.rows ?? []).map((r) => ({ name: r.dimensionValues[0].value, count: num(r, 0), users: num(r, 1) })),
+  }
 }
 
-async function ga4Totals(propertyId, startDate, endDate, prevStart, prevEnd) {
-  const agg = await ga4Report(propertyId, {
-    dateRanges: [{ startDate, endDate }, { startDate: prevStart, endDate: prevEnd }],
-    metrics: [{ name: "totalUsers" }, { name: "conversions" }],
-  })
-  const mv = (row, i) => parseFloat(row?.metricValues?.[i]?.value ?? "0")
-  const cur = agg.rows?.[0]
-  const prev = agg.rows?.[1]
-  return {
-    users: { current: Math.round(mv(cur, 0)), previous: Math.round(mv(prev, 0)), delta: pctDelta(mv(cur, 0), mv(prev, 0)) },
-    conversions: { current: Math.round(mv(cur, 1)), previous: Math.round(mv(prev, 1)), delta: pctDelta(mv(cur, 1), mv(prev, 1)) },
+const MAX_SITEMAP_URLS = 500
+
+/** Only public hostnames: the domain comes from a request parameter, so never fetch IPs or internal names. */
+function isPublicHost(host) {
+  return /^(?=.{4,253}$)([a-z0-9-]+\.)+[a-z]{2,}$/i.test(host) && !/^(\d+\.){3}\d+$/.test(host) && !/(^|\.)(localhost|local|internal)$/i.test(host)
+}
+
+async function fetchText(url) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(8000), redirect: "follow", headers: { "User-Agent": "SEO-Report-Bot" } })
+  if (!res.ok) return null
+  const text = await res.text()
+  return text.length > 5_000_000 ? null : text
+}
+
+const locs = (xml) => [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map((m) => m[1].replace(/&amp;/g, "&"))
+
+/** Page URLs from the site's sitemap; follows one level of sitemap index on the same site. */
+async function sitemapUrls(domain) {
+  const host = domain.replace(/^www\./, "").split("/")[0].toLowerCase()
+  if (!isPublicHost(host)) return null
+  const sameSite = (url) => { try { const u = new URL(url); return u.protocol === "https:" && (u.hostname === host || u.hostname.endsWith(`.${host}`)) } catch { return false } }
+  for (const path of ["/sitemap.xml", "/sitemap_index.xml", "/wp-sitemap.xml"]) {
+    const url = `https://${domain.split("/")[0]}${path}`
+    const xml = await fetchText(url).catch(() => null)
+    if (!xml || !/<(urlset|sitemapindex)/i.test(xml)) continue
+    let urls = locs(xml)
+    if (/<sitemapindex/i.test(xml)) {
+      const children = urls.filter(sameSite).slice(0, 15)
+      const nested = await Promise.all(children.map((child) => fetchText(child).then((x) => (x ? locs(x) : [])).catch(() => [])))
+      urls = nested.flat()
+    }
+    urls = [...new Set(urls.filter(sameSite))]
+    return { url, total: urls.length, urls: urls.slice(0, MAX_SITEMAP_URLS) }
   }
+  return null
 }
 
 export async function getQuarterlyReportData({ site, ga4, startDate, endDate }) {
@@ -128,20 +156,18 @@ export async function getQuarterlyReportData({ site, ga4, startDate, endDate }) 
   const prevStart = new Date(new Date(prevEnd).getTime() - (days - 1) * 86400000).toISOString().slice(0, 10)
   const domain = site.replace(/^sc-domain:/, "").replace(/^https?:\/\//, "")
 
-  const [totals, keywords, pages, devices, countries, ga4Data] = await Promise.all([
+  const [totals, keywords, devices, analytics, sitemap] = await Promise.all([
     gscTotals(site, startDate, endDate, prevStart, prevEnd),
     keywordComparison(site, startDate, endDate, prevStart, prevEnd),
-    pageComparison(site, startDate, endDate, prevStart, prevEnd, domain),
     deviceBreakdown(site, startDate, endDate),
-    countryBreakdown(site, startDate, endDate),
-    ga4 ? ga4Totals(ga4, startDate, endDate, prevStart, prevEnd).catch(() => null) : Promise.resolve(null),
+    // Optional sections: a GA4 or sitemap failure must not block the report.
+    ga4 ? ga4Engagement(ga4, startDate, endDate).catch((err) => { console.error("[quarterly-report/ga4]", err.message); return null }) : Promise.resolve(null),
+    sitemapUrls(domain).catch(() => null),
   ])
 
   return {
     period: { startDate, endDate, prevStart, prevEnd },
     domain,
-    totals, keywords, pages, devices, countries,
-    conversions: ga4Data?.conversions ?? null,
-    users: ga4Data?.users ?? null,
+    totals, keywords, devices, analytics, sitemap,
   }
 }

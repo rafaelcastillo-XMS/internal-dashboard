@@ -14,7 +14,7 @@ import {
   validateCustomSections,
   getDefaultReportPeriod,
   validateReportPeriod,
-  MAX_SECTION_IMAGES,
+  getSectionImageLimit,
   prepareGbpImageDataUrl,
   prepareGbpImageSelection,
   prepareSectionImageDataUrl,
@@ -67,6 +67,10 @@ export function SEOClientReports() {
   const [imageError, setImageError] = useState<{ target: string; message: string } | null>(null)
   const imageRequestId = useRef(0)
   const imageBusy = useRef(false)
+  const reportDataCache = useRef<{ key: string; data: QuarterlyReportData; logoUrl: string } | null>(null)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [previewStatus, setPreviewStatus] = useState<string | null>(null)
+  const [previewError, setPreviewError] = useState('')
 
   const loadReports = useCallback(async () => {
     if (!state.selectedClientId) { setReports([]); return }
@@ -131,6 +135,12 @@ export function SEOClientReports() {
   }
 
   function resetReportInputs() {
+    reportDataCache.current = null
+    setPreviewUrl(current => {
+      if (current) URL.revokeObjectURL(current)
+      return null
+    })
+    setPreviewError('')
     imageRequestId.current += 1
     imageBusy.current = false
     setGbpImages([])
@@ -182,7 +192,7 @@ export function SEOClientReports() {
     try {
       const section = reportSections.find(item => item.id === target)
       const images = section
-        ? await prepareGbpImageSelection(files, section.images, replaceId, prepareSectionImageDataUrl, MAX_SECTION_IMAGES, `${section.title} images`)
+        ? await prepareGbpImageSelection(files, section.images, replaceId, prepareSectionImageDataUrl, getSectionImageLimit(section), `${section.title || 'highlight'} images`)
         : await prepareGbpImageSelection(files, gbpImages, replaceId, prepareGbpImageDataUrl)
       if (requestId !== imageRequestId.current) return
       setTargetImages(target, () => images)
@@ -197,31 +207,46 @@ export function SEOClientReports() {
     }
   }
 
-  async function buildReportPdf(site: string, { startDate, endDate }: QuarterlyReportPeriod) {
+  async function buildReportPdf(site: string, { startDate, endDate }: QuarterlyReportPeriod, onProgress: (step: string) => void = () => {}) {
     const domain = safeDomain(site)
-
     const reportParams = new URLSearchParams({ site, ga4: state.selectedGa4Id, startDate, endDate })
-    const reportRes = await fetch(`/api/seo/quarterly-report?${reportParams}`)
-    const reportJson = await reportRes.json()
-    if (!reportRes.ok || reportJson.error) throw new Error(reportJson.error ?? 'Could not generate the report')
-    const data = reportJson as QuarterlyReportData
-
-    const [psiRes, profileRes] = await Promise.allSettled([
-      fetch(`/api/seo/pagespeed?url=${encodeURIComponent(`https://${domain}`)}`).then((r) => r.ok ? r.json() : null),
-      supabase.from('client_profiles').select('logo_url').eq('client_id', state.selectedClientId).maybeSingle(),
-    ])
-
-    const psiScore = psiRes.status === 'fulfilled' && psiRes.value ? psiRes.value.score ?? null : null
-    const clientLogoUrl = profileRes.status === 'fulfilled' ? profileRes.value.data?.logo_url ?? '' : ''
-
+    const key = reportParams.toString()
+    // Previews and the final PDF reuse the same API data while the modal stays open.
+    if (reportDataCache.current?.key !== key) {
+      onProgress('Loading Search Console, Analytics and sitemap data…')
+      const reportRes = await fetch(`/api/seo/quarterly-report?${reportParams}`)
+      const reportJson = await reportRes.json()
+      if (!reportRes.ok || reportJson.error) throw new Error(reportJson.error ?? 'Could not generate the report')
+      const profile = await supabase.from('client_profiles').select('logo_url').eq('client_id', state.selectedClientId).maybeSingle()
+      reportDataCache.current = { key, data: reportJson as QuarterlyReportData, logoUrl: profile.data?.logo_url ?? '' }
+    }
+    const { data, logoUrl } = reportDataCache.current
+    onProgress('Building the report pages…')
     return buildClientQuarterlyReportBlob({
       data,
       clientName: state.clientName || domain,
-      psiScore,
-      clientLogoUrl,
+      clientLogoUrl: logoUrl,
       gbpImageUrls: gbpImages.map(image => image.dataUrl),
-      sections: reportSections.filter(section => section.included).map(section => ({ title: section.title, text: section.text, images: section.images.map(image => image.dataUrl), group: section.custom ? 'custom' as const : section.seasonLabel ? 'seasonal' as const : undefined })),
+      sections: reportSections.filter(section => section.included).map(section => ({ id: section.id, title: section.title, text: section.text, images: section.images.map(image => image.dataUrl), group: section.custom ? 'custom' as const : section.seasonLabel ? 'seasonal' as const : undefined })),
     })
+  }
+
+  async function refreshPreview() {
+    if (!state.selectedGscSite || !reportPeriod || previewStatus || generating) return
+    const periodError = validateReportPeriod(reportPeriod)
+    if (periodError) { setPreviewError(periodError); return }
+    setPreviewError('')
+    try {
+      const blob = await buildReportPdf(state.selectedGscSite, reportPeriod, setPreviewStatus)
+      setPreviewUrl(current => {
+        if (current) URL.revokeObjectURL(current)
+        return URL.createObjectURL(blob)
+      })
+    } catch (err) {
+      setPreviewError(err instanceof Error ? err.message : 'Could not build the preview')
+    } finally {
+      setPreviewStatus(null)
+    }
   }
 
   /** Upload screenshots that are not in storage yet; new paths are pushed to `uploaded` for rollback. */
@@ -452,6 +477,10 @@ export function SEOClientReports() {
           onClose={closeReportConfig}
           onGenerate={() => { void saveReport('generated') }}
           onSaveDraft={() => { void saveReport('draft') }}
+          previewUrl={previewUrl}
+          previewStatus={previewStatus}
+          previewError={previewError}
+          onRefreshPreview={() => { void refreshPreview() }}
         />
       )}
     </div>

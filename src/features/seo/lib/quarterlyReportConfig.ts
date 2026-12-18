@@ -194,6 +194,12 @@ export const SEO_ACTION_SECTIONS = [
     text: 'The site health score summarizes the technical condition of your website, based on an audit of issues such as crawl errors, page speed, security and on-page structure. We monitor this score and address the issues found to keep your website in good technical shape for search engines. See below the evolution of the score during this period.',
     defaultIncluded: true,
   },
+  {
+    id: 'site-speed',
+    title: 'Site Speed',
+    text: 'We regularly test how fast your website loads on mobile phones and desktop computers with Google PageSpeed Insights. Speed shapes the visitor experience and is one of the signals Google uses to evaluate your pages. See below the latest results for the mobile and desktop versions of your website.',
+    defaultIncluded: true,
+  },
 ] as const
 
 const NOV_JAN = { label: 'Nov–Jan', months: [11, 12, 1] }
@@ -248,15 +254,26 @@ export interface ReportSectionState {
   custom?: boolean
 }
 
-export const MAX_CUSTOM_SECTIONS = 5
+/** Highlights: user-added pages (title, description and 2-4 photos), stored as custom sections. */
+export const MAX_CUSTOM_SECTIONS = 4
+export const MIN_HIGHLIGHT_IMAGES = 2
+export const MAX_HIGHLIGHT_IMAGES = 4
+const SECTION_IMAGE_LIMITS: Record<string, number> = { posts: 12, 'site-speed': 2 }
+
+export function getSectionImageLimit(section: Pick<ReportSectionState, 'id' | 'custom'>) {
+  return section.custom ? MAX_HIGHLIGHT_IMAGES : SECTION_IMAGE_LIMITS[section.id] ?? MAX_SECTION_IMAGES
+}
 
 export function createCustomSection(): ReportSectionState {
   return { id: crypto.randomUUID(), title: '', text: '', included: true, images: [], custom: true }
 }
 
-/** Blocks generation while a custom section has no title to print. */
+/** Blocks generation while a highlight has no title or fewer than 2 photos. */
 export function validateCustomSections(sections: ReportSectionState[]) {
-  return sections.some(section => section.custom && !section.title.trim()) ? 'Add a title to every custom section.' : null
+  const highlights = sections.filter(section => section.custom)
+  if (highlights.some(section => !section.title.trim())) return 'Add a title to every highlight.'
+  if (highlights.some(section => section.images.length < MIN_HIGHLIGHT_IMAGES)) return `Each highlight needs ${MIN_HIGHLIGHT_IMAGES} to ${MAX_HIGHLIGHT_IMAGES} photos.`
+  return null
 }
 
 export function createDefaultReportSections(period?: QuarterlyReportPeriod): ReportSectionState[] {

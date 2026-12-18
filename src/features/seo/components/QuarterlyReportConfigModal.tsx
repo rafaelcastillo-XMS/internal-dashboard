@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ChevronDown, FileText, ImagePlus, Loader2, Plus, Save, Trash2, X } from 'lucide-react'
+import { ChevronDown, Eye, FileText, ImagePlus, Loader2, Plus, RefreshCw, Save, Trash2, X } from 'lucide-react'
 import { formatDateLabel } from '@/features/seo/hooks/useSEODashboardState'
 import {
   getComparisonPeriod,
@@ -8,7 +8,7 @@ import {
   validateReportPeriod,
   MAX_GBP_IMAGES,
   MAX_CUSTOM_SECTIONS,
-  MAX_SECTION_IMAGES,
+  getSectionImageLimit,
   validateCustomSections,
   type GbpReportImage,
   type QuarterlyReportPeriod,
@@ -39,6 +39,12 @@ interface QuarterlyReportConfigModalProps {
   onClose: () => void
   onGenerate: () => void
   onSaveDraft: () => void
+  /** Object URL of the last preview PDF. */
+  previewUrl?: string | null
+  /** Current preview step while it is being built. */
+  previewStatus?: string | null
+  previewError?: string
+  onRefreshPreview?: () => void
 }
 
 interface ImagePickerProps {
@@ -140,6 +146,10 @@ export function QuarterlyReportConfigModal({
   onClose,
   onGenerate,
   onSaveDraft,
+  previewUrl = null,
+  previewStatus = null,
+  previewError = '',
+  onRefreshPreview,
 }: QuarterlyReportConfigModalProps) {
   const imageControlsDisabled = generating || preparingTarget !== null
   const months = getSelectableMonths()
@@ -180,8 +190,8 @@ export function QuarterlyReportConfigModal({
             value={section.title}
             maxLength={80}
             disabled={generating}
-            placeholder="Section title, e.g. Ribbon Cutting Event"
-            aria-label="Custom section title"
+            placeholder="Highlight title, e.g. Ribbon Cutting Event"
+            aria-label="Highlight title"
             onChange={(event) => onSectionChange(section.id, { title: event.target.value })}
             className="w-full rounded-lg border border-stroke bg-transparent px-3 py-2 text-sm font-semibold text-black outline-none transition-colors focus:border-[#1A72D9] disabled:opacity-60 dark:border-strokedark dark:text-[#E2E5E9]"
           />
@@ -189,7 +199,7 @@ export function QuarterlyReportConfigModal({
             type="button"
             onClick={() => onRemoveSection(section.id)}
             disabled={imageControlsDisabled}
-            aria-label={`Remove custom section ${section.title || 'without title'}`}
+            aria-label={`Remove highlight ${section.title || 'without title'}`}
             className="rounded-lg border border-stroke p-2 text-body transition-colors hover:border-danger/40 hover:text-danger disabled:opacity-50 dark:border-strokedark dark:text-bodydark"
           >
             <Trash2 className="h-4 w-4" />
@@ -206,7 +216,7 @@ export function QuarterlyReportConfigModal({
         />
         <span className="text-sm font-semibold text-black dark:text-[#E2E5E9]">{section.title}</span>
         {section.seasonLabel && <span className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-xs text-body dark:text-bodydark">{section.seasonLabel}</span>}
-        {section.images.length > 0 && <span className="ml-auto rounded-full bg-[#1A72D9]/10 px-2 py-0.5 text-xs font-semibold text-[#1A72D9]">{section.images.length}/{MAX_SECTION_IMAGES}</span>}
+        {section.images.length > 0 && <span className="ml-auto rounded-full bg-[#1A72D9]/10 px-2 py-0.5 text-xs font-semibold text-[#1A72D9]">{section.images.length}/{getSectionImageLimit(section)}</span>}
       </label>
       )}
       {section.included && (
@@ -222,7 +232,7 @@ export function QuarterlyReportConfigModal({
           />
           <ImagePicker
             images={section.images}
-            max={MAX_SECTION_IMAGES}
+            max={getSectionImageLimit(section)}
             name={section.title}
             disabled={imageControlsDisabled}
             preparing={preparingTarget === section.id}
@@ -249,7 +259,7 @@ export function QuarterlyReportConfigModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="quarterly-report-config-title"
-        className="max-h-[calc(100vh-2rem)] w-full max-w-xl overflow-y-auto rounded-2xl border border-stroke bg-white shadow-2xl dark:border-strokedark dark:bg-boxdark"
+        className="flex h-[calc(100vh-2rem)] w-full max-w-[1400px] flex-col overflow-hidden rounded-2xl border border-stroke bg-white shadow-2xl dark:border-strokedark dark:bg-boxdark"
       >
         <div className="flex items-center justify-between border-b border-stroke px-6 py-4 dark:border-strokedark">
           <div>
@@ -269,7 +279,8 @@ export function QuarterlyReportConfigModal({
           </button>
         </div>
 
-        <div className="space-y-6 px-6 py-5">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(0,36rem)_1fr] lg:overflow-hidden">
+        <div className="space-y-6 px-6 py-5 lg:overflow-y-auto">
           <div>
             <label htmlFor="quarterly-report-title" className="mb-2 block text-sm font-semibold text-black dark:text-[#E2E5E9]">
               Report Name
@@ -367,7 +378,7 @@ export function QuarterlyReportConfigModal({
 
           <div>
             <p className="text-sm font-semibold text-black dark:text-[#E2E5E9]">SEO Actions</p>
-            <p className="mt-0.5 text-xs text-body dark:text-bodydark">Standard pages from the official template. The text is pre-filled; edit it only if this report needs something different. Up to {MAX_SECTION_IMAGES} images each.</p>
+            <p className="mt-0.5 text-xs text-body dark:text-bodydark">Standard pages from the official template. The text is pre-filled; edit it only if this report needs something different. Up to 6 images each (12 for Google Posts, 2 for Site Speed: mobile and desktop).</p>
             <div className="mt-3 space-y-3">
               {sections.filter(section => !section.seasonLabel && !section.custom).map(renderSection)}
             </div>
@@ -376,8 +387,8 @@ export function QuarterlyReportConfigModal({
             <div className="mt-3 space-y-3">
               {sections.filter(section => section.seasonLabel).map(renderSection)}
             </div>
-            <p className="mt-5 text-sm font-semibold text-black dark:text-[#E2E5E9]">Custom Sections</p>
-            <p className="mt-0.5 text-xs text-body dark:text-bodydark">Extra pages for work this report needs to show. They appear before Analytics.</p>
+            <p className="mt-5 text-sm font-semibold text-black dark:text-[#E2E5E9]">Highlights</p>
+            <p className="mt-0.5 text-xs text-body dark:text-bodydark">Up to {MAX_CUSTOM_SECTIONS} highlights of the period, each with a title, a description and 2 to 4 photos.</p>
             {customSections.length > 0 && <div className="mt-3 space-y-3">{customSections.map(renderSection)}</div>}
             {customError && <p className="mt-2 text-xs text-danger" role="alert">{customError}</p>}
             {customSections.length < MAX_CUSTOM_SECTIONS && (
@@ -387,7 +398,7 @@ export function QuarterlyReportConfigModal({
                 disabled={generating}
                 className="mt-3 flex items-center gap-2 rounded-lg border border-dashed border-[#1A72D9]/50 px-4 py-2 text-sm font-semibold text-[#1A72D9] transition-colors hover:bg-[#1A72D9]/5 disabled:opacity-50"
               >
-                <Plus className="h-4 w-4" /> Add section
+                <Plus className="h-4 w-4" /> Add highlight
               </button>
             )}
           </div>
@@ -395,6 +406,35 @@ export function QuarterlyReportConfigModal({
           {reportError && (
             <div className="rounded-lg border border-danger/20 bg-danger/5 px-4 py-3 text-sm text-danger">{reportError}</div>
           )}
+        </div>
+
+        <section aria-label="Report preview" className="flex min-h-[70vh] flex-col border-t border-stroke bg-[var(--bg-subtle)] dark:border-strokedark lg:min-h-0 lg:border-l lg:border-t-0">
+          <div className="flex items-center justify-between gap-3 border-b border-stroke px-5 py-3 dark:border-strokedark">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-black dark:text-[#E2E5E9]">Preview</p>
+              <p className="truncate text-xs text-body dark:text-bodydark" role="status">
+                {previewStatus ?? (previewUrl ? 'Refresh after your changes to see them in the PDF.' : 'Build the PDF here to review every page before saving.')}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onRefreshPreview}
+              disabled={!onRefreshPreview || previewStatus !== null || generating || preparingTarget !== null || periodError !== null}
+              className="flex shrink-0 items-center gap-2 rounded-lg border border-[#1A72D9]/40 px-3 py-2 text-sm font-semibold text-[#1A72D9] transition-colors hover:bg-[#1A72D9]/5 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {previewStatus ? <Loader2 className="h-4 w-4 animate-spin" /> : previewUrl ? <RefreshCw className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              {previewUrl ? 'Refresh preview' : 'Preview report'}
+            </button>
+          </div>
+          {previewError && <p className="mx-5 mt-3 rounded-lg border border-danger/20 bg-danger/5 px-3 py-2 text-xs text-danger" role="alert">{previewError}</p>}
+          {previewUrl ? (
+            <iframe title="Report preview" src={previewUrl} className="min-h-0 w-full flex-1 bg-white" />
+          ) : (
+            <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-body dark:text-bodydark">
+              {previewStatus ? <Loader2 className="h-6 w-6 animate-spin text-[#1A72D9]" /> : 'No preview yet.'}
+            </div>
+          )}
+        </section>
         </div>
 
         <div className="flex justify-end gap-3 border-t border-stroke px-6 py-4 dark:border-strokedark">
