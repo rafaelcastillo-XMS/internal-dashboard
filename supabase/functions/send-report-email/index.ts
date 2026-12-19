@@ -94,7 +94,11 @@ serve(async (req) => {
     const body = await req.json() as SendReportEmailBody
     const { to, subject, title, bodyText, images = [], pdfBase64, pdfFilename } = body
 
-    if (!to || !EMAIL_RE.test(to)) throw new Error("A valid recipient email is required")
+    // Comma/semicolon-separated list → one email to all recipients.
+    const recipients = (to ?? "").split(/[,;]/).map((address) => address.trim()).filter(Boolean)
+    if (!recipients.length) throw new Error("A valid recipient email is required")
+    const invalid = recipients.filter((address) => !EMAIL_RE.test(address))
+    if (invalid.length) throw new Error(`Invalid recipient email: ${invalid.join(", ")}`)
     if (!subject) throw new Error("A subject is required")
 
     const appPassword = Deno.env.get("EVA_GMAIL_APP_PASSWORD")
@@ -138,7 +142,7 @@ serve(async (req) => {
 
     await client.send({
       from: `XMS Reports <${SENDER_ADDRESS}>`,
-      to,
+      to: recipients,
       subject,
       html,
       content: bodyText.split("\n").map((line) => line.trimEnd()).join("\n"),

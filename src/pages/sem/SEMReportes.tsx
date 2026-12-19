@@ -510,7 +510,7 @@ function SendEmailModal({ payload, onClose }: { payload: EmailReportPayload | nu
           <div className="space-y-4">
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-black dark:text-[#E2E5E9]">Recipient Email <span className="text-red-400">*</span></label>
-              <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="client@example.com"
+              <input type="email" multiple value={email} onChange={e => setEmail(e.target.value)} placeholder="client@example.com, otro@example.com"
                 className="w-full rounded-lg border border-stroke bg-transparent px-3.5 py-2.5 text-sm text-black outline-none transition focus:border-[#16a34a] dark:border-strokedark dark:text-[#E2E5E9] dark:focus:border-[#16a34a]" />
             </div>
             <div>
