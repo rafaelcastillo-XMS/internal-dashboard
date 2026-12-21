@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import DOMPurify from 'dompurify'
+import { marked } from 'marked'
 import { supabase } from '@/lib/supabase'
 import { rowKey, SECTIONS } from '../lib/initialAnalysisChecklist'
+import { downloadElementAsPdf } from '../lib/reviewPdf'
 
 type Version = { id: number; title: string; seo_initial_audit_items: { count: number }[] }
 type Entry = {
@@ -14,6 +17,19 @@ type Review = { review: string; images: number; pdfs?: number; omitted: number }
 const panel = 'rounded-xl border border-stroke bg-white p-5 dark:border-strokedark dark:bg-boxdark'
 const button = 'rounded-lg bg-[#1A72D9] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50'
 const labels: Record<string, string> = { pass: 'OK', fail: 'Issue', na: 'N/A' }
+// The model answers in Markdown (headings, bold, tables, lists); render it instead of showing raw syntax.
+const reviewStyles = [
+  'text-sm leading-relaxed text-black dark:text-bodydark',
+  '[&_h1]:mb-3 [&_h1]:text-xl [&_h1]:font-bold [&_h1]:text-black dark:[&_h1]:text-white',
+  '[&_h2]:mb-3 [&_h2]:mt-8 [&_h2]:border-b [&_h2]:border-stroke [&_h2]:pb-2 [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:text-[#1A72D9] dark:[&_h2]:border-strokedark',
+  '[&_h3]:mb-2 [&_h3]:mt-6 [&_h3]:font-semibold',
+  '[&_p]:my-3 [&_strong]:font-semibold [&_strong]:text-black dark:[&_strong]:text-white',
+  '[&_ul]:my-3 [&_ul]:list-disc [&_ul]:space-y-3 [&_ul]:pl-6 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:space-y-3 [&_ol]:pl-6',
+  '[&_code]:rounded [&_code]:bg-gray-100 [&_code]:px-1 [&_code]:text-xs dark:[&_code]:bg-meta-4',
+  '[&_table]:my-4 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs',
+  '[&_th]:border [&_th]:border-stroke [&_th]:bg-gray-50 [&_th]:p-2 [&_th]:text-left [&_th]:font-semibold dark:[&_th]:border-strokedark dark:[&_th]:bg-meta-4',
+  '[&_td]:border [&_td]:border-stroke [&_td]:p-2 [&_td]:align-top dark:[&_td]:border-strokedark',
+].join(' ')
 
 function checklistChange(before?: string | null, after?: string | null) {
   if (before === 'fail' && after === 'pass') return 'Improved'
@@ -29,6 +45,8 @@ function ComparisonResult({ client, baseline, followup }: { client: string; base
   const [review, setReview] = useState<Review | null>(null)
   const [busy, setBusy] = useState(false)
   const [filter, setFilter] = useState('All items')
+  const [exporting, setExporting] = useState(false)
+  const reviewRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let active = true
@@ -60,6 +78,20 @@ function ComparisonResult({ client, baseline, followup }: { client: string; base
       setError(err instanceof Error ? err.message : 'Unable to review evidence.')
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function downloadPdf() {
+    if (!reviewRef.current) return
+    setError('')
+    setExporting(true)
+    try {
+      await downloadElementAsPdf(reviewRef.current,
+        `evidence-review-${client}-${baseline.title}-vs-${followup.title}.pdf`.replace(/[^\w.-]+/g, '-'))
+    } catch {
+      setError('Could not create the PDF.')
+    } finally {
+      setExporting(false)
     }
   }
 
@@ -111,9 +143,15 @@ function ComparisonResult({ client, baseline, followup }: { client: string; base
       </div>
       {pairs.size === 0 && <p>No saved checklist entries in these analyses.</p>}
       {review ? <div className="border-t pt-4">
+        <div ref={reviewRef} className="bg-white p-2 dark:bg-boxdark">
         <h3 className="font-semibold">Evidence review</h3>
         <p className="my-2 text-xs">{review.images} images · {review.pdfs ?? 0} PDFs · {review.omitted} attachments skipped</p>
-        <p className="whitespace-pre-wrap text-sm">{review.review}</p>
+        <div className={'overflow-x-auto ' + reviewStyles}
+          dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(marked.parse(review.review, { async: false })) }} />
+        </div>
+        <button className={button + ' mt-4'} onClick={downloadPdf} disabled={exporting}>
+          {exporting ? 'Creating PDF…' : 'Download PDF'}
+        </button>
       </div> : <button className={button} onClick={analyze} disabled={busy || !pairs.size}>
         {busy ? 'Analyzing evidence…' : 'Analyze comments, images and PDFs with OpenAI'}
       </button>}
