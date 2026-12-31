@@ -8,6 +8,9 @@ import letterheadHeaderUrl from '../assets/letterhead-header.png?url'
 import letterheadFooterUrl from '../assets/letterhead-footer.png?url'
 import letterheadLogoUrl from '../assets/letterhead-logo.png?url'
 
+import coverPhotoUrl from '../assets/quarterly-cover.jpg?url'
+import closingPhotoUrl from '../assets/quarterly-closing.jpg?url'
+
 export interface QuarterlyReportTotals {
   clicks: string; impressions: string; ctr: string; position: string
   prevClicks: string; prevImpressions: string
@@ -44,7 +47,7 @@ interface ClientQuarterlyReportOptions {
   gbpImageUrls?: string[]
   sections?: ReportSection[]
 }
-interface ReportAssets { clientLogo?: string; letterhead?: Letterhead; gbpImage?: string; gbpImages?: string[]; fonts?: ReportFonts }
+interface ReportAssets { coverPhoto?: string; closingPhoto?: string; clientLogo?: string; letterhead?: Letterhead; gbpImage?: string; gbpImages?: string[]; fonts?: ReportFonts }
 
 function deltaColor(delta: number) { return delta >= 0 ? REPORT.teal : REPORT.muted }
 /** Free date ranges are allowed; only a roughly three-month range is called quarterly. */
@@ -164,42 +167,6 @@ function sitemapPages(layout: QuarterlyReportLayout, section: ReportSection) {
   })
 }
 
-/** Full sitemap read from the live site, in three compact columns. */
-function fullSitemapPages(layout: QuarterlyReportLayout, sitemap: NonNullable<QuarterlyReportData['sitemap']>) {
-  const { pdf } = layout
-  const title = 'Your Website Sitemap'
-  let y = layout.page(title)
-  y = layout.paragraph(`These are the ${sitemap.total} pages listed in your sitemap (${sitemap.url}). Search engines use this list to find and index the content of your website.`, y)
-  const paths = sitemap.urls.map(url => url.replace(/^https?:\/\/[^/]+/, '') || '/')
-  const columns = 3
-  const gap = 4
-  const width = (REPORT.width - gap * (columns - 1)) / columns
-  const lineHeight = 3.9
-  const fit = (text: string) => {
-    if (pdf.getTextWidth(text) <= width) return text
-    let cut = text
-    while (cut.length > 1 && pdf.getTextWidth(`${cut}…`) > width) cut = cut.slice(0, -1)
-    return `${cut}…`
-  }
-  let index = 0
-  while (index < paths.length) {
-    const perColumn = Math.max(1, Math.floor((REPORT.bottom - y) / lineHeight))
-    pdf.setFont(layout.sans, 'normal')
-    pdf.setFontSize(6.8)
-    pdf.setTextColor(...REPORT.ink)
-    for (let col = 0; col < columns && index < paths.length; col++) {
-      for (let row = 0; row < perColumn && index < paths.length; row++, index++) {
-        pdf.text(clean(fit(paths[index])), REPORT.margin + col * (width + gap), y + row * lineHeight)
-      }
-    }
-    if (index < paths.length) y = layout.page(title)
-  }
-  if (sitemap.total > paths.length) {
-    y = layout.ensure(REPORT.bottom - 4, 4)
-    layout.text(`Showing the first ${paths.length} of ${sitemap.total} pages.`, REPORT.margin, REPORT.bottom - 1, REPORT.width, 7.5, REPORT.muted)
-  }
-}
-
 const EVENT_DESCRIPTIONS: Record<string, string> = {
   page_view: 'How many times pages on the site were viewed.',
   user_engagement: 'Moments when visitors actively interacted with the site, such as time spent on a page.',
@@ -261,21 +228,33 @@ function searchConsolePage(layout: QuarterlyReportLayout, data: QuarterlyReportD
   ], y, 9)
 }
 
+function photoPage(layout: QuarterlyReportLayout, photo?: string) {
+  const { pdf } = layout
+  pdf.setFillColor(...REPORT.brandBlue)
+  pdf.rect(0, 0, REPORT.pageWidth, REPORT.pageHeight, 'F')
+  if (photo) pdf.addImage(photo, 'JPEG', 0, 0, REPORT.pageWidth, REPORT.pageHeight)
+  pdf.setTextColor(...REPORT.white)
+  pdf.setFont(layout.sans, 'bold')
+}
+
 function cover(layout: QuarterlyReportLayout, options: ClientQuarterlyReportOptions, assets: ReportAssets) {
   const { pdf } = layout
   const center = REPORT.pageWidth / 2
-  layout.chrome()
-  layout.label(`${reportLabel(options.data.period)}  |  ${layout.period}`, REPORT.margin, 62, REPORT.muted)
-  layout.title('Organic SEO\nReport', REPORT.margin, 84, REPORT.width, 40)
+  photoPage(layout, assets.coverPhoto)
+  pdf.setFontSize(13)
+  pdf.text(layout.period.replace(' to ', ' - ').toUpperCase(), REPORT.right, 24, { align: 'right' })
+  pdf.setFontSize(46)
+  pdf.text('ORGANIC SEO', center, 82, { align: 'center' })
+  pdf.setFontSize(28)
+  pdf.text('REPORT', center, 96, { align: 'center' })
 
-  pdf.setFillColor(...REPORT.pale)
-  pdf.circle(center, 150, 27, 'F')
-  if (!addImageContained(pdf, assets.clientLogo, center - 18, 132, 36, 36)) {
+  pdf.setFillColor(...REPORT.white)
+  pdf.circle(center, 140, 23, 'F')
+  if (!addImageContained(pdf, assets.clientLogo, center - 16, 124, 32, 32)) {
     const initials = options.clientName.split(/\s+/).filter(Boolean).map(word => word[0]).join('').slice(0, 2).toUpperCase()
-    pdf.setFont(layout.sans, 'bold')
     pdf.setTextColor(...REPORT.brandBlue)
     pdf.setFontSize(25)
-    pdf.text(clean(initials), center, 153, { align: 'center' })
+    pdf.text(clean(initials), center, 143, { align: 'center' })
   }
 
   let nameSize = 24
@@ -286,13 +265,33 @@ function cover(layout: QuarterlyReportLayout, options: ClientQuarterlyReportOpti
     if (pdf.splitTextToSize(name, REPORT.width).length <= 2) break
     nameSize -= 1
   }
-  pdf.setTextColor(...REPORT.brandBlue)
+  pdf.setTextColor(...REPORT.white)
   pdf.setLineHeightFactor(1.2)
-  pdf.text(pdf.splitTextToSize(name, REPORT.width), center, 198, { align: 'center' })
+  pdf.text(pdf.splitTextToSize(name, REPORT.width), center, 192, { align: 'center' })
+  addImageContained(pdf, assets.letterhead?.logo, center - 37, 242, 74, 24)
+}
+
+function closingPage(layout: QuarterlyReportLayout, assets: ReportAssets) {
+  const { pdf } = layout
+  const center = REPORT.pageWidth / 2
+  const centered = { align: 'center' } as const
+  pdf.addPage()
+  photoPage(layout, assets.closingPhoto)
+  addImageContained(pdf, assets.letterhead?.logo, center - 34, 12, 68, 22)
+  pdf.setFontSize(41)
+  pdf.setLineHeightFactor(1.12)
+  pdf.text(['THANK YOU FOR', 'YOUR BUSINESS!'], center, 122, centered)
   pdf.setFont(layout.sans, 'normal')
-  pdf.setFontSize(10)
-  pdf.setTextColor(...REPORT.muted)
-  pdf.text(clean(options.data.domain), center, 222, { align: 'center', maxWidth: REPORT.width })
+  pdf.setFontSize(18)
+  pdf.text('We appreciate it very much.', center, 156, centered)
+  pdf.text(['If you have any questions or need any', 'additional information, please contact us at', 'your earliest convenience.'], center, 199, centered)
+  pdf.setFont(layout.sans, 'bold')
+  pdf.setFontSize(20)
+  pdf.text('(772) 905-3005 / (813) 336-1406', center, 239, centered)
+  pdf.setFont(layout.sans, 'normal')
+  pdf.setFontSize(15)
+  const website = 'www.xperienceaimarketing.com'
+  pdf.textWithLink(website, center, 256, { ...centered, url: 'https://xperienceaimarketing.com' })
 }
 
 export function buildClientQuarterlyPdf(options: ClientQuarterlyReportOptions, PdfConstructor: typeof JsPDF, assets: ReportAssets = {}) {
@@ -337,13 +336,12 @@ export function buildClientQuarterlyPdf(options: ClientQuarterlyReportOptions, P
   for (const section of ordered) {
     if (section.id !== 'sitemap') { sectionPage(layout, section); continue }
     sitemapPages(layout, section)
-    if (data.sitemap?.urls.length) fullSitemapPages(layout, data.sitemap)
   }
 
   if (data.analytics) analyticsPages(layout, data.analytics, period)
 
   y = layout.page('Top keywords')
-  y = layout.paragraph('The searches that brought the most organic clicks to your website. A lower position number means a higher placement in Google results.', y)
+  y = layout.paragraph('The searches that brought the most organic clicks to your website. A positive change means a higher ranking. NEW marks a newly ranking term, and N/A means no previous position is available.', y)
   if (data.keywords.top.length) {
     const keywords = data.keywords.top.slice(0, 10)
     y = layout.table(['SEARCH TERM', 'CLICKS', 'POSITION / CHANGE'], keywords.map(kw => {
@@ -356,42 +354,8 @@ export function buildClientQuarterlyPdf(options: ClientQuarterlyReportOptions, P
     y = layout.paragraph(`New keywords that started ranking (${data.keywords.newCount})`, y, 11)
     y = layout.paragraph(data.keywords.newTerms.join('  /  '), y, 9)
   }
-  layout.paragraph('Positive change = improved ranking. NEW = newly present in the comparison data. N/A = no prior position available.', y, 8)
-
-  y = layout.page('Performance by device')
-  y = layout.paragraph('The devices people use to reach your website from Google search.', y)
-  y = layout.label('DEVICE MIX', m, y + 3, REPORT.brandBlue) + 7
-  if (!data.devices.length) y = layout.panel('Device detail', 'No device breakdown is available for this reporting period.', y)
-  for (const device of data.devices) {
-    y = layout.ensure(y, 24)
-    layout.text(device.device.charAt(0) + device.device.slice(1).toLowerCase(), m, y, 72, 10, REPORT.ink, 'bold')
-    pdf.setFont(layout.sans, 'normal')
-    pdf.setFontSize(9)
-    pdf.setTextColor(...REPORT.muted)
-    pdf.text(clean(`${device.clicks} clicks / ${device.pct}%`), REPORT.right, y, { align: 'right' })
-    pdf.setFillColor(...REPORT.line)
-    pdf.rect(m, y + 4, REPORT.width, 3, 'F')
-    pdf.setFillColor(...REPORT.brandBlue)
-    pdf.rect(m, y + 4, REPORT.width * Math.max(0, Math.min(100, device.pct)) / 100, 3, 'F')
-    y += 21
-  }
-  y += 4
-  layout.paragraph('Use the device mix to decide which experience to prioritize when improving your website.', y, 9)
-
   searchConsolePage(layout, data, period)
-
-  pdf.addPage()
-  layout.chrome()
-  layout.label('THE NEXT CHAPTER', m, 66, REPORT.muted)
-  layout.title('Thank you for\nyour partnership.', m, 90, REPORT.width, 38)
-  layout.text('A clearer understanding today.\nA stronger direction for tomorrow.', m, 135, REPORT.width, 13)
-  pdf.setDrawColor(...REPORT.line)
-  pdf.line(m, 162, REPORT.right, 162)
-  layout.text('Let\'s discuss your next steps.', m, 178, REPORT.width, 14, REPORT.brandBlue, 'bold')
-  layout.text('Contact your team to review these findings\nand align the next priorities for your business.', m, 190, REPORT.width, 11)
-  layout.text('Office: (772) 905-3005 / (813) 336-1406', m, 222, REPORT.width, 15, REPORT.brandBlue, 'bold')
-  layout.text('XperienceAiMarketing.com', m, 233, REPORT.width, 11, REPORT.brandBlue)
-  pdf.link(m, 228, 60, 7, { url: 'https://xperienceaimarketing.com' })
+  closingPage(layout, assets)
   pdf.setProperties({ title: `${options.clientName} - ${reportLabel(data.period)} - ${period}`, subject: 'SEO performance report', author: 'Xperience Ai Marketing' })
   return pdf
 }
@@ -399,13 +363,15 @@ export function buildClientQuarterlyPdf(options: ClientQuarterlyReportOptions, P
 export async function buildClientQuarterlyReportBlob(options: ClientQuarterlyReportOptions) {
   const { jsPDF } = await import('jspdf')
   const imageUrls = (options.gbpImageUrls ?? (options.gbpImageUrl ? [options.gbpImageUrl] : [])).slice(0, MAX_GBP_IMAGES)
-  const [clientLogo, header, footer, logo, gbpImages, fonts] = await Promise.all([
+  const [clientLogo, header, footer, logo, coverPhoto, closingPhoto, gbpImages, fonts] = await Promise.all([
     imageToDataUrl(options.clientLogoUrl),
     imageToDataUrl(letterheadHeaderUrl),
     imageToDataUrl(letterheadFooterUrl),
     imageToDataUrl(letterheadLogoUrl),
+    imageToDataUrl(coverPhotoUrl),
+    imageToDataUrl(closingPhotoUrl),
     Promise.all(imageUrls.map(url => imageToDataUrl(url))),
     loadQuarterlyReportFonts(),
   ])
-  return buildClientQuarterlyPdf(options, jsPDF, { clientLogo, letterhead: { header, footer, logo }, gbpImages: gbpImages.filter((image): image is string => !!image), fonts }).output('blob') as Blob
+  return buildClientQuarterlyPdf(options, jsPDF, { clientLogo, coverPhoto, closingPhoto, letterhead: { header, footer, logo }, gbpImages: gbpImages.filter((image): image is string => !!image), fonts }).output('blob') as Blob
 }

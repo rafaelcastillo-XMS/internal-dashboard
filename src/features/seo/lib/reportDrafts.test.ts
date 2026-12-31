@@ -20,6 +20,15 @@ describe('report drafts', () => {
     expect(inputs.sections.find(section => section.custom)).toMatchObject({ title: 'Ribbon Cutting', custom: true, images: [{ id: 's1', dataUrl: 'loaded:c/images/a.jpg' }] })
   })
 
+  it('restores a seasonal health score as a permanent section with its saved evidence', async () => {
+    const section = { id: 'health-score', title: 'Website Health Score', text: 'Saved audit', included: false, seasonLabel: 'Nov–Jan',
+      images: [{ id: 'score', name: 'score.png', path: 'images/score.png' }] }
+    const inputs = await fromSavedConfig({ version: 1, period, gbpImages: [], sections: [section] }, period, async () => 'saved image')
+    expect(inputs.sections.filter(item => item.id === section.id)).toEqual([
+      { ...section, included: true, seasonLabel: undefined, images: [{ ...section.images[0], dataUrl: 'saved image' }] },
+    ])
+  })
+
   it('refuses to save images that were not uploaded', () => {
     expect(() => toSavedConfig({ period, gbpImages: [{ id: 'g1', name: 'g.png', dataUrl: 'data:g' }], sections: [] })).toThrow('g.png')
   })

@@ -66,7 +66,7 @@ describe('client quarterly report PDF', () => {
     expect(content).toContain('100 organic clicks')
     expect(content).toContain('vs. previous period')
     expect(pdf.getFontList()).toMatchObject({ ReportSans: ['normal', 'bold'], ReportDisplay: ['normal'] })
-    expect(pdf.getNumberOfPages()).toBe(6)
+    expect(pdf.getNumberOfPages()).toBe(5)
     expect(pdf.output('arraybuffer').byteLength).toBeGreaterThan(20000)
   })
 
@@ -79,11 +79,11 @@ describe('client quarterly report PDF', () => {
     }
     const pdf = buildClientQuarterlyPdf({ data: DATA, clientName: 'Example' }, InspectedPdf)
     const content = vi.mocked(pdf.text).mock.calls.map(call => call[0]).flat().join(' ')
-    const order = ['Google Business Profile', 'Top keywords', 'Performance by device', 'Google Search Console', 'Thank you for'].map(title => content.indexOf(title))
+    const order = ['Google Business Profile', 'Top keywords', 'Google Search Console', 'THANK YOU FOR'].map(title => content.indexOf(title))
     expect(order.every(index => index >= 0)).toBe(true)
     expect([...order].sort((a, b) => a - b)).toEqual(order)
     // Pages the SEO team asked to remove (second review), plus the old "01 / THE OVERVIEW" labels.
-    for (const removed of ['Technical site status', 'About this report', 'Conversions generated from SEO', 'Organic traffic', 'Top-performing pages', 'TOP COUNTRIES', 'Domain authority', 'CONTINUED', 'THE OVERVIEW', 'Quarterly executive summary', 'Site speed & experience']) {
+    for (const removed of ['Performance by device', 'Technical site status', 'About this report', 'Conversions generated from SEO', 'Organic traffic', 'Top-performing pages', 'TOP COUNTRIES', 'Domain authority', 'CONTINUED', 'THE OVERVIEW', 'Quarterly executive summary', 'Site speed & experience']) {
       expect(content).not.toContain(removed)
     }
     expect(content).not.toMatch(/Xperience Marketing Solutions|xperiencemarketingsolutions|SEARCH INTELLIGENCE|info@xperienceusa/i)
@@ -159,10 +159,10 @@ describe('client quarterly report PDF', () => {
       const pdf = buildClientQuarterlyPdf({ data: { ...DATA, period: { startDate, endDate } }, clientName: 'Example' }, InspectedPdf)
       return vi.mocked(pdf.text).mock.calls.map(call => call[0]).flat().join(' ')
     }
-    expect(cover('2026-08-01', '2026-10-31')).toContain('SEO QUARTERLY REPORT')
+    expect(cover('2026-08-01', '2026-10-31')).toContain('SEO Quarterly Report')
     const monthly = cover('2026-10-01', '2026-10-31')
-    expect(monthly).toContain('SEO REPORT')
-    expect(monthly).not.toContain('QUARTERLY')
+    expect(monthly).toContain('SEO Report')
+    expect(monthly).not.toContain('Quarterly')
     expect(monthly).not.toMatch(/previous quarter/i)
   })
 
@@ -188,7 +188,7 @@ describe('client quarterly report PDF', () => {
 
   it('renders a useful local-presence state when a supplied image cannot be decoded', () => {
     const pdf = buildClientQuarterlyPdf({ data: DATA, clientName: 'Example' }, jsPDF, { gbpImage: 'data:image/png;base64,invalid' })
-    expect(pdf.getNumberOfPages()).toBe(6)
+    expect(pdf.getNumberOfPages()).toBe(5)
     expect(pdf.output('arraybuffer').byteLength).toBeGreaterThan(1000)
   })
 
@@ -218,26 +218,25 @@ describe('client quarterly report PDF', () => {
     expect(content).toContain('Google Analytics: Top Events')
     expect(content).toContain('How many times pages on the site were viewed.')
     expect(content.indexOf('Top Events')).toBeLessThan(content.indexOf('Top keywords'))
-    expect(pdf.getNumberOfPages()).toBe(8)
+    expect(pdf.getNumberOfPages()).toBe(7)
   })
 
   it('puts the Search Console summary at the end, before the closing page', () => {
     const content = textOf(buildClientQuarterlyPdf({ data: DATA, clientName: 'Example' }, TextSpyPdf))
-    expect(content.indexOf('Google Search Console')).toBeGreaterThan(content.indexOf('Performance by device'))
+    expect(content.indexOf('Google Search Console')).toBeGreaterThan(content.indexOf('Top keywords'))
     expect(content).toContain('Average CTR')
     expect(content).toContain('clicks / impressions')
   })
 
-  it('gives each sitemap screenshot its own page and lists the full sitemap', () => {
+  it('gives each sitemap screenshot its own page without appending the URL list', () => {
     const sitemap = { url: 'https://example.com/sitemap.xml', total: 3, urls: ['https://example.com/', 'https://example.com/about/', 'https://example.com/services/very-long-page/'] }
     const options = { data: DATA, clientName: 'Example' }
     const baseline = buildClientQuarterlyPdf(options, jsPDF).getNumberOfPages()
     const pdf = buildClientQuarterlyPdf({ ...options, data: { ...DATA, sitemap }, sections: [{ id: 'sitemap', title: 'Sitemap Updated and Submission', text: 'SITEMAP', images: [ONE_PIXEL_PNG, ONE_PIXEL_PNG] }] }, TextSpyPdf)
     const content = textOf(pdf)
-    expect(pdf.getNumberOfPages()).toBe(baseline + 3)
-    expect(content).toContain('Your Website Sitemap')
-    expect(content).toContain('/services/very-long-page/')
-    expect(content).toContain('These are the 3 pages')
+    expect(pdf.getNumberOfPages()).toBe(baseline + 2)
+    expect(content).not.toContain('Your Website Sitemap')
+    expect(content).not.toContain('/services/very-long-page/')
   })
 
   it('fits six Google Posts on one page and labels Site Speed screenshots', () => {

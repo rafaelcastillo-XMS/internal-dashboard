@@ -40,7 +40,11 @@ export async function fromSavedConfig(
 ): Promise<ReportInputs> {
   if (!config) return { period: fallbackPeriod, gbpImages: [], sections: createDefaultReportSections(fallbackPeriod) }
   const load = (images: SavedReportImage[]) => Promise.all(images.map(async image => ({ ...image, dataUrl: await loadImage(image.path) })))
-  const sections: ReportSectionState[] = await Promise.all(config.sections.map(async section => ({ ...section, images: await load(section.images) })))
+  const sections: ReportSectionState[] = await Promise.all(config.sections.map(async section => ({
+    ...section,
+    ...(section.id === 'health-score' && { included: true, seasonLabel: undefined }),
+    images: await load(section.images),
+  })))
   // Template pages added after the draft was saved (e.g. Site Speed) go before the highlights.
   const missing = createDefaultReportSections(config.period).filter(section => !sections.some(saved => saved.id === section.id))
   const firstCustom = sections.findIndex(section => section.custom)

@@ -210,7 +210,7 @@ export function QuarterlyReportConfigModal({
         <input
           type="checkbox"
           checked={section.included}
-          disabled={generating}
+          disabled={generating || section.id === 'health-score'}
           onChange={(event) => onSectionChange(section.id, { included: event.target.checked })}
           className="h-4 w-4 accent-[#1A72D9]"
         />
